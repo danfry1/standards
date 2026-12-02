@@ -40,7 +40,7 @@ jobs:
           package-manager-cache: false
 
       # zizmor runs through uvx at the version pinned in drift-check.mjs.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: 0.13.1
           enable-cache: false
@@ -49,7 +49,7 @@ jobs:
       # The token is narrowed to exactly the read permissions the check uses.
       - name: Mint a read-only token for every repository
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0 # zizmor: ignore[github-app]
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.3.0 # zizmor: ignore[github-app]
         with:
           client-id: ${{ vars.DRIFT_APP_CLIENT_ID }}
           private-key: ${{ secrets.DRIFT_APP_PRIVATE_KEY }}
