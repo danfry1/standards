@@ -20,7 +20,8 @@ The rest of the supply chain has its own standard:
 - [Repository](repository.md) - settings, rulesets, Dependabot, security policy.
 - [Maintainer accounts](accounts.md) - the humans and tokens behind it all.
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -38,8 +39,8 @@ When a feature needs a heavy package only some users want (a CLI that needs
 `typescript`, say), make it an **optional peer dependency** loaded lazily by
 that feature, so the core stays dependency-free.
 
-```jsonc
-// ✅ package.json - the CLI loads typescript on demand; the library never does
+```jsonc good
+// package.json - the CLI loads typescript on demand; the library never does
 {
   "peerDependencies": { "typescript": ">=5" },
   "peerDependenciesMeta": { "typescript": { "optional": true } }
@@ -56,14 +57,14 @@ for **7 days**, in two layers:
 2. **The package manager** refuses young versions at install time, so a version
    added or bumped by hand gets the same gate.
 
-```toml
-# ✅ bunfig.toml (Bun >= 1.3) - seconds; 604800 = 7 days
+```toml good
+# bunfig.toml (Bun >= 1.3) - seconds; 604800 = 7 days
 [install]
 minimumReleaseAge = 604800
 ```
 
-```yaml
-# ✅ pnpm-workspace.yaml (pnpm >= 10.16) - minutes; 10080 = 7 days
+```yaml good
+# pnpm-workspace.yaml (pnpm >= 10.16) - minutes; 10080 = 7 days
 minimumReleaseAge: 10080
 ```
 
@@ -78,7 +79,7 @@ fix has aged. Never lower the window for everything.
 ```toml
 [install]
 minimumReleaseAge = 604800
-minimumReleaseAgeExcludes = ["undici"]   # ✅ temporary: GHSA-xxxx, fix published 2 days ago
+minimumReleaseAgeExcludes = ["undici"]   # temporary: GHSA-xxxx, fix published 2 days ago
 ```
 
 ### 3. Vet a dependency before it enters the tree
@@ -104,14 +105,14 @@ A **library's** `dependencies` and `peerDependencies` are the exception: they
 describe what *consumers* may use, and ranges let consumers deduplicate. Your
 own lockfile still pins exactly what your CI tests.
 
-```toml
-# ✅ bunfig.toml - `bun add` writes exact versions
+```toml good
+# bunfig.toml - `bun add` writes exact versions
 [install]
 exact = true
 ```
 
-```jsonc
-// ✅ .syncpackrc.json - devDependencies exact; a library's runtime and peer ranges left alone
+```jsonc good
+// .syncpackrc.json - devDependencies exact; a library's runtime and peer ranges left alone
 {
   "semverGroups": [
     { "label": "Dev tooling is pinned exactly", "dependencyTypes": ["dev"], "range": "" },
@@ -131,8 +132,8 @@ The lockfile pins resolved versions *and* their integrity hashes. Commit it,
 review changes to it like code, and make every CI and release install refuse to
 change it.
 
-```bash
-# ✅ one per toolchain
+```bash good
+# one per toolchain
 bun install --frozen-lockfile
 npm ci
 pnpm install --frozen-lockfile
@@ -157,13 +158,13 @@ installs - a top malware delivery vector.
 - **pnpm** default-denies; allow only what needs a native build, with
   `onlyBuiltDependencies` (pnpm 10) or `allowBuilds` (pnpm 11).
 
-```jsonc
-// ✅ package.json (Bun) - no dependency runs an install script
+```jsonc good
+// package.json (Bun) - no dependency runs an install script
 { "trustedDependencies": [] }
 ```
 
-```ini
-# ✅ .npmrc
+```ini good
+# .npmrc
 ignore-scripts=true
 ```
 
@@ -188,8 +189,8 @@ pull request and on `main`. Run the audit in its **own job** with no `needs:`,
 so a new advisory (or a registry outage) is reported on its own instead of
 skipping every other check.
 
-```yaml
-# ✅ an independent job
+```yaml good
+# an independent job
 audit:
   name: Audit dependencies
   runs-on: ubuntu-latest
@@ -222,9 +223,14 @@ In order of preference:
    the fix yet; comment it with the advisory ID and remove it when the parent
    catches up.
 
-```bash
-# ❌ adds the transitive package to `dependencies` - wrong for a zero-dep library
+```bash bad
+# adds the transitive package to `dependencies` - wrong for a zero-dep library
 bun update undici
+```
+
+```bash good
+# bump the direct dependency that pulls the fixed version in
+bun update <parent>
 ```
 
 Majors that must move together move in **one** change. A coverage plugin that
@@ -258,7 +264,7 @@ Beyond the lockfile's hashes, verify registry signatures and provenance for the
 installed tree where the registry supports it.
 
 ```bash
-npm audit signatures   # ✅ registry signatures + provenance attestations
+npm audit signatures   # registry signatures + provenance attestations
 ```
 
 A failed verification fails the build.

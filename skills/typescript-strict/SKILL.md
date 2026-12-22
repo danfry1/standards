@@ -26,7 +26,7 @@ designs where bad states are *unrepresentable* over designs where they are
 merely *validated*.
 
 When writing or reviewing TypeScript, apply the rules below in order. Each rule
-has a ✅/❌ pair. The exhaustive catalog with edge cases lives in
+has a bad/good pair. The exhaustive catalog with edge cases lives in
 [references/patterns.md](references/patterns.md) — read it when a rule needs
 deeper treatment (branding strategies, variance, conditional/mapped types,
 type-level testing).
@@ -67,11 +67,16 @@ A `Record<string, T>` throws away the keys and widens values. `as const`
 preserves the exact literal shape; `satisfies` checks it against a constraint
 *without widening*. Use both together: **`as const satisfies`**.
 
-```ts
-// ❌ keys erased, values widened — `routes.home` is `string`, any key "type-checks"
-const routes: Record<string, string> = { home: "/", user: "/users/:id" };
+```ts bad
+// keys erased, values widened — `routes.home` is `string`, any key "type-checks"
+const routes: Record<string, string> = {
+  home: "/",
+  user: "/users/:id",
+};
+```
 
-// ✅ keys + literal values preserved AND constrained
+```ts good
+// keys + literal values preserved AND constrained
 const routes = {
   home: "/",
   user: "/users/:id",
@@ -93,20 +98,23 @@ it widens.
 make it a union. If values follow a shape, encode the shape as a template
 literal.
 
-```ts
-// ❌
+```ts bad
 function track(event: string): void {}
+```
 
-// ✅ closed set
+```ts good
+// closed set
 type AnalyticsEvent = "page_view" | "sign_up" | "purchase";
 function track(event: AnalyticsEvent): void {}
 
-// ✅ shape encoded — only `${number}px` / `${number}rem` accepted
+// shape encoded — only `${number}px` / `${number}rem` accepted
 type CssLength = `${number}px` | `${number}rem` | `${number}%`;
 
-// ✅ derive, never hand-maintain, parallel unions
+// derive, never hand-maintain, parallel unions
 type HttpMethod = "get" | "post" | "put" | "delete";
-type Handlers = { [M in HttpMethod as `on${Capitalize<M>}`]: () => void };
+type Handlers = {
+  [M in HttpMethod as `on${Capitalize<M>}`]: () => void;
+};
 // { onGet: ..., onPost: ..., onPut: ..., onDelete: ... }
 ```
 
@@ -116,11 +124,13 @@ An object whose valid fields depend on a mode is a discriminated union, not a
 bag of optionals. Close every `switch` over the discriminant with a `never`
 exhaustiveness guard so adding a variant becomes a compile error.
 
-```ts
-// ❌ illegal states representable: { status: "success", error: "..." }
+```ts bad
+// illegal states representable: { status: "success", error: "..." }
 type Result = { status: string; data?: User; error?: string };
+```
 
-// ✅ each variant carries exactly its own fields
+```ts good
+// each variant carries exactly its own fields
 type Result =
   | { readonly status: "loading" }
   | { readonly status: "success"; readonly data: User }
@@ -131,7 +141,8 @@ function render(r: Result): string {
     case "loading": return "…";
     case "success": return r.data.name; // `data` known to exist here
     case "error":   return r.error.message;
-    default: return assertNever(r);     // compile error if a variant is unhandled
+    // compile error if a variant is unhandled
+    default: return assertNever(r);
   }
 }
 export function assertNever(x: never): never {
@@ -146,11 +157,12 @@ Use a branded (nominal) type so the compiler enforces provenance. See
 [references/patterns.md](references/patterns.md) § Branding for the smart-
 constructor pattern.
 
-```ts
-// ❌ swappable — order of args silently wrong
+```ts bad
+// swappable — order of args silently wrong
 function transfer(from: string, to: string, amount: number): void {}
+```
 
-// ✅
+```ts good
 declare const brand: unique symbol;
 type Brand<T, B extends string> = T & { readonly [brand]: B };
 
@@ -158,7 +170,9 @@ type UserId = Brand<string, "UserId">;
 type Cents  = Brand<number, "Cents">;
 
 function transfer(from: UserId, to: UserId, amount: Cents): void {}
-// transfer("a", "b", 100) ❌  — raw strings/numbers rejected; must go through a validator
+// transfer("a", "b", 100)
+//   compile error: raw strings and numbers are rejected;
+//   they must go through a validator
 ```
 
 ## 5. Precise generics — constrain, infer, and control widening
@@ -168,17 +182,20 @@ parameter. Let inference flow from arguments. Use `const` type parameters to
 preserve literals, and `NoInfer<T>` to stop a parameter from being inferred
 from the wrong site.
 
-```ts
-// ❌ `any` in disguise
+```ts bad
+// `any` in disguise
 function first(arr: any[]): any { return arr[0]; }
+```
 
-// ✅ relates input element type to output; `T[number] | undefined` honors
-//    noUncheckedIndexedAccess
-function first<const T extends readonly unknown[]>(arr: T): T[number] | undefined {
+```ts good
+// relates input element type to output; `T[number] | undefined` honors noUncheckedIndexedAccess
+function first<const T extends readonly unknown[]>(
+  arr: T,
+): T[number] | undefined {
   return arr[0];
 }
 
-// ✅ NoInfer pins the default source — `fallback` can't widen `T`
+// NoInfer pins the default source — `fallback` can't widen `T`
 function withDefault<T>(value: T | undefined, fallback: NoInfer<T>): T {
   return value ?? fallback;
 }
@@ -194,13 +211,14 @@ patterns.md § Generics & inference).
 breaks under `isolatedModules`. An `as const` object plus a derived union is
 purely structural, tree-shakeable, and gives you both the values and the type.
 
-```ts
-// ❌
+```ts bad
 enum Role { Admin, User, Guest }
+```
 
-// ✅
+```ts good
 const Role = { Admin: "admin", User: "user", Guest: "guest" } as const;
-type Role = (typeof Role)[keyof typeof Role]; // "admin" | "user" | "guest"
+// "admin" | "user" | "guest"
+type Role = (typeof Role)[keyof typeof Role];
 ```
 
 ## 7. Ban the escape hatches
@@ -212,11 +230,12 @@ type Role = (typeof Role)[keyof typeof Role]; // "admin" | "user" | "guest"
   predicate (`x is T`) or an assertion function (`asserts x is T`) — not a cast.
 - **No non-null `!`.** Narrow instead, or prove non-null via control flow.
 
-```ts
-// ❌
+```ts bad
 const user = JSON.parse(body) as User;
+```
 
-// ✅ runtime validation that also narrows the static type
+```ts good
+// runtime validation that also narrows the static type
 function isUser(x: unknown): x is User {
   return typeof x === "object" && x !== null
     && "id" in x && typeof (x as { id: unknown }).id === "string";
@@ -235,8 +254,7 @@ Immutability is a stricter, safer type. Mark fields `readonly`, accept
 `readonly T[]` / `ReadonlyArray<T>` in parameters you don't mutate, and use
 `as const` for literal data. Widen to mutable only where mutation is the point.
 
-```ts
-// ✅
+```ts good
 function sum(xs: readonly number[]): number { return xs.reduce((a, b) => a + b, 0); }
 type Config = { readonly retries: number; readonly endpoints: readonly string[] };
 ```

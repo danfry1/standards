@@ -9,7 +9,8 @@ Every rule is config-independent — each example compiles and stays strict unde
 any reasonable `tsconfig`. The [Enforcement](#enforcement-typescript-compiler-and-lint-flags)
 section lists the flags that mechanically lock the rules in on a project you own.
 
-Legend: ✅ preferred · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -27,19 +28,22 @@ If a function can only return `0` or `1`, its return type is `0 | 1`, **not**
 `number`. Don't hand-annotate a wider type than the body produces, and don't let
 inference widen — annotate the narrow literal union, or let inference keep it.
 
-```ts
-// ❌ return type widened to `number`
+```ts bad
+// return type widened to `number`
 function toBit(on: boolean): number {
   return on ? 1 : 0;
 }
+```
 
-// ✅ caller gets `0 | 1` and can use it in a literal-typed context
+```ts good
+// caller gets `0 | 1` and can use it in a literal-typed context
 function toBit(on: boolean): 0 | 1 {
   return on ? 1 : 0;
 }
 
-// ✅ also fine: let inference keep it narrow (no annotation widening it)
-const toBit = (on: boolean) => (on ? 1 : 0); // inferred: (on: boolean) => 0 | 1
+// also fine: let inference keep it narrow (no annotation widening it)
+// inferred: (on: boolean) => 0 | 1
+const toBit = (on: boolean) => (on ? 1 : 0);
 ```
 
 Same idea for string-returning functions (`"asc" | "desc"`, not `string`) and
@@ -51,11 +55,16 @@ for objects (return the exact shape, not a widened interface).
 constraint *without widening*. Annotating with `: Record<...>` is the
 anti-pattern — it erases keys and widens values.
 
-```ts
-// ❌ keys erased, values widened
-const routes: Record<string, string> = { home: "/", user: "/users/:id" };
+```ts bad
+// keys erased, values widened
+const routes: Record<string, string> = {
+  home: "/",
+  user: "/users/:id",
+};
+```
 
-// ✅ literals + keys preserved AND constrained
+```ts good
+// literals + keys preserved AND constrained
 const routes = {
   home: "/",
   user: "/users/:id",
@@ -83,11 +92,13 @@ No bag-of-optionals when the valid fields depend on a mode — that's a
 discriminated union. Mark fields `readonly` by default. Don't reach for an
 index signature when the keys are known.
 
-```ts
-// ❌ illegal states representable: { status: "success", error: "..." }
+```ts bad
+// illegal states representable: { status: "success", error: "..." }
 type Result = { status: string; data?: User; error?: string };
+```
 
-// ✅ each variant carries exactly its own fields
+```ts good
+// each variant carries exactly its own fields
 type Result =
   | { readonly status: "loading" }
   | { readonly status: "success"; readonly data: User }
@@ -149,10 +160,15 @@ function withDefault<T>(value: T | undefined, fallback: NoInfer<T>): T {
   is anything non-nullish; `Function` is any callable with unchecked args). Use a
   precise signature, `Record<K, V>`, `unknown`, or `readonly unknown[]`.
 
-```ts
-// ❌ const run = (fn: Function) => fn();
-// ✅
-const run = <A extends readonly unknown[], R>(fn: (...a: A) => R, ...a: A): R => fn(...a);
+```ts bad
+// const run = (fn: Function) => fn();
+```
+
+```ts good
+const run = <A extends readonly unknown[], R>(
+  fn: (...a: A) => R,
+  ...a: A
+): R => fn(...a);
 ```
 
 ### 9. Brand every primitive that carries an invariant
@@ -177,7 +193,7 @@ function toEmail(raw: string): Email {
   return raw as Email;
 }
 function transfer(from: UserId, to: UserId, amount: Cents): void {}
-// transfer("a", "b", 100) ❌ raw string/number rejected — must go through a validator
+// transfer("a", "b", 100) - compile error: raw string/number rejected — must go through a validator
 ```
 
 Brand by default for: entity ids, money/units (cents, millis, bytes), validated
@@ -405,8 +421,8 @@ with a single generic + conditional return — not a stack of overloads, which
 drift from the implementation and don't compose. Overloads are a last resort,
 reserved for genuinely unrelated argument shapes no single signature can express.
 
-```ts
-// ✅ one honest signature
+```ts good
+// one honest signature
 function unwrap<T>(x: T): T extends Promise<infer U> ? U : T { /* … */ }
 ```
 
@@ -416,9 +432,11 @@ function unwrap<T>(x: T): T extends Promise<infer U> ? U : T { /* … */ }
 whenever a param is a bare boolean, take a single `readonly` options object —
 ideally with literal-union fields instead of booleans.
 
-```ts
-// ❌ render(item, true, false)
-// ✅
+```ts bad
+// render(item, true, false)
+```
+
+```ts good
 render(item, { variant: "compact", interactive: true } as const);
 ```
 

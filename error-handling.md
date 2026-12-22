@@ -17,7 +17,8 @@ invariants, infrastructure faults). Expected, in-domain failures should be
 *values* — see [`Result<T, E>`](typescript.md) (TypeScript rule 20) — and most
 of what follows applies to the `error` channel of a `Result` just the same.
 
-Legend: ✅ preferred · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -29,11 +30,13 @@ Legend: ✅ preferred · ❌ avoid.
 substring-matching the message. Define an error *class* per failure mode, give it
 a stable discriminant, and attach the data that explains the failure.
 
-```ts
-// ❌ untyped, contextless — the catcher learns nothing it can branch on
+```ts bad
+// untyped, contextless — the catcher learns nothing it can branch on
 throw new Error(`payment failed for ${userId}`);
+```
 
-// ✅ a typed error carrying everything needed to catch and diagnose it
+```ts good
+// a typed error carrying everything needed to catch and diagnose it
 throw new PaymentDeclinedError({
   userId,
   amountCents,
@@ -74,11 +77,13 @@ The data that explains *why* belongs in typed fields the catcher can read — no
 baked into the message where only a regex can recover it. Put the human summary
 in `message` *and* the machine-readable facts in fields.
 
-```ts
-// ❌ the only way to recover `field`/`max` is to parse the string
+```ts bad
+// the only way to recover `field`/`max` is to parse the string
 throw new Error(`field "title" exceeds 80 chars`);
+```
 
-// ✅ readable message + structured, queryable context
+```ts good
+// readable message + structured, queryable context
 class ValidationError extends AppError {
   readonly code = "validation" as const;
   constructor(
@@ -97,13 +102,15 @@ When you wrap or translate an error, pass the original through the standard
 `cause` option (ES2022). Dropping it discards the stack and the root reason —
 the exact thing rule 1 exists to keep.
 
-```ts
-// ❌ original error and its stack are gone
+```ts bad
+// original error and its stack are gone
 catch (e) {
   throw new UpstreamError("inventory lookup failed");
 }
+```
 
-// ✅ the chain is preserved end to end
+```ts good
+// the chain is preserved end to end
 catch (e) {
   throw new UpstreamError("inventory lookup failed", {
     cause: toError(e),          // rule 6
@@ -123,16 +130,18 @@ Custom error constructors must accept and forward `{ cause }` to
 plain object — so the type is honest: you don't yet know what you have. Narrow
 before you touch it; never assert.
 
-```ts
-// ❌ blind cast — explodes if something threw a string or null
+```ts bad
+// blind cast — explodes if something threw a string or null
 catch (e) {
   log((e as Error).message);
 }
+```
 
-// ✅ narrow with a guard, then handle each known shape
+```ts good
+// narrow with a guard, then handle each known shape
 catch (e) {
-  if (isAppError(e)) return handleAppError(e);   // rule 6
-  throw e;                                        // rule 8 — not ours to swallow
+  if (isAppError(e)) return handleAppError(e); // rule 6
+  throw e; // rule 8 — not ours to swallow
 }
 ```
 
@@ -166,12 +175,14 @@ A `catch` that isn't narrowed catches *everything* — including the
 wrong behavior. Catch the specific code you can act on; re-throw the rest
 unchanged so it surfaces where someone can.
 
-```ts
-// ❌ swallows unrelated bugs as if they were the not-found case
+```ts bad
+// swallows unrelated bugs as if they were the not-found case
 try { return await load(id); }
 catch { return null; }
+```
 
-// ✅ handle the one case you understand; propagate the rest with its context
+```ts good
+// handle the one case you understand; propagate the rest with its context
 try { return await load(id); }
 catch (e) {
   if (isAppError(e) && e.code === "not_found") return null;
@@ -186,13 +197,17 @@ into corrupt state that surfaces far away. Every catch must do exactly one:
 **handle** (and recover), **translate** (rule 9), or **re-throw**. "Log and
 continue" is none of those.
 
-```ts
-// ❌ the operation failed but the program proceeds as if it succeeded
+```ts bad
+// the operation failed but the program proceeds as if it succeeded
 try { await persist(order); } catch (e) { console.error(e); }
+```
 
-// ✅ translate to a domain error and stop the broken path
+```ts good
+// translate to a domain error and stop the broken path
 try { await persist(order); }
-catch (e) { throw new PersistError({ entity: "order", id: order.id, cause: toError(e) }); }
+catch (e) {
+  throw new PersistError({ entity: "order", id: order.id, cause: toError(e) });
+}
 ```
 
 ### 9. Translate errors at boundaries; don't leak foreign error types
@@ -287,13 +302,17 @@ the same "don't swallow" rules apply. An un-awaited promise rejects into the voi
 and is lost. `await` (or explicitly handle) every promise, and enable
 `@typescript-eslint/no-floating-promises`.
 
-```ts
-// ❌ rejection escapes the try; the catch never sees it
+```ts bad
+// rejection escapes the try; the catch never sees it
 try { void persist(order); } catch (e) { /* never runs */ }
+```
 
-// ✅ awaited — failure is caught and translated (rule 9)
+```ts good
+// awaited — failure is caught and translated (rule 9)
 try { await persist(order); }
-catch (e) { throw new PersistError({ id: order.id, cause: toError(e) }); }
+catch (e) {
+  throw new PersistError({ id: order.id, cause: toError(e) });
+}
 ```
 
 ### 14. One handler at the top translates errors to responses/exit codes

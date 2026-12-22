@@ -7,7 +7,8 @@
 //   - every `doc` in baseline.json resolves the same way;
 //   - repos.json only uses known tiers and names known checks in exceptions,
 //     each with a reason and a valid `until` date;
-//   - drift-check.ts implements exactly the automated checks.
+//   - drift-check.ts implements exactly the automated checks;
+//   - every `bad` example block is followed by a `good` one.
 //
 //   node baseline/self-check.ts
 //
@@ -89,6 +90,35 @@ async function resolve(from: string, target: string, label: string): Promise<voi
 for (const [file, text] of files) {
   for (const target of links(text)) await resolve(file, target, file);
 }
+
+// Examples come in pairs: a ```lang bad block, then a ```lang good block with
+// only blank lines between, so every reader sees them in the same order and
+// the website can set them side by side. The old emoji markers are not used.
+function examples(file: string, markdown: string): void {
+  let open: { tag: string | undefined; line: number } | undefined;
+  let pendingBad: number | undefined; // line of a bad block still waiting for its good block
+  for (const [i, line] of markdown.split('\n').entries()) {
+    const fence = line.match(/^\s*```(.*)$/);
+    if (open === undefined && fence !== null) {
+      const [, tag, ...extra] = (fence[1] ?? '').trim().split(/\s+/);
+      if (tag !== undefined && tag !== 'bad' && tag !== 'good') problems.push(`${file}:${i + 1}: code block tag "${tag}" is not bad or good`);
+      if (extra.length > 0) problems.push(`${file}:${i + 1}: code block has more than a language and a bad/good tag`);
+      if (pendingBad !== undefined && tag !== 'good') problems.push(`${file}:${pendingBad}: bad example is not followed by a good one`);
+      pendingBad = undefined;
+      open = { tag, line: i + 1 };
+    } else if (open !== undefined && /^\s*```\s*$/.test(line)) {
+      if (open.tag === 'bad') pendingBad = open.line;
+      open = undefined;
+    } else if (open !== undefined && /^\s*(\/\/|#|<!--)\s*[\u2705\u274C]/u.test(line)) {
+      problems.push(`${file}:${i + 1}: mark examples with a bad/good code block tag, not an emoji comment`);
+    } else if (open === undefined && pendingBad !== undefined && line.trim() !== '') {
+      problems.push(`${file}:${pendingBad}: bad example is not followed by a good one`);
+      pendingBad = undefined;
+    }
+  }
+  if (pendingBad !== undefined) problems.push(`${file}:${pendingBad}: bad example is not followed by a good one`);
+}
+for (const [file, text] of files) examples(file, text);
 
 const baseline = await loadBaseline(new URL('baseline.json', import.meta.url));
 const registry = await loadRegistry(new URL('repos.json', import.meta.url));

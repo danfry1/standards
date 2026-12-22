@@ -51,12 +51,15 @@ Everything on one page, for reading in one go or handing to an agent:
 ## Using them
 
 **Reading.** Start with the standard closest to what you're doing; each one
-stands alone. ✅ marks the pattern to follow, ❌ the one to avoid.
+stands alone. Examples come in pairs: a code block tagged `bad` shows what to
+avoid, and the `good` block after it shows what to do instead. The website,
+<https://danfry.dev/standards>, shows each pair side by side.
 
-**With a coding agent.** Point it at <https://danfry.dev/standards.md> (where the
-markers are written as `good:` and `bad:`) and treat every rule as mandatory
-for the code, configuration and workflows it writes or reviews. Some steps can
-only be done by a person in a browser — registering a trusted publisher,
+**With a coding agent.** Point it at <https://danfry.dev/standards/index.md>,
+which lists every standard with when it applies. The agent fetches the ones that
+apply and treats every rule as mandatory for the code, configuration and
+workflows it writes or reviews. Some steps can only be done by a person in a
+browser — registering a trusted publisher,
 creating a GitHub App, approving a staged npm publish. The agent should give
 exact instructions and wait, never fall back on a long-lived token.
 
