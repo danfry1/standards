@@ -9,7 +9,8 @@ remembers granting, and an inbox that can reset everything else.
 The posture: **phishing-resistant sign-in everywhere, no standing credentials,
 and recovery paths as strong as the accounts they recover.**
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -45,9 +46,9 @@ With every release on trusted publishing, the laptop does not need to stay
 logged in to any registry.
 
 ```bash
-npm logout      # ✅ after a one-off bootstrap publish or an approval
+npm logout      # after a one-off bootstrap publish or an approval
 cargo logout
-npm token list  # ✅ should be empty
+npm token list  # should be empty
 ```
 
 On npm, set 2FA to **auth-and-writes** (2FA on login *and* on every write), and

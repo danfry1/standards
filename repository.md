@@ -11,7 +11,8 @@ and the machine-readable version lives in
 The posture: **the defaults protect the repository**, and every exception is
 written down with its reason.
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -63,8 +64,8 @@ approvals - a solo maintainer cannot approve their own PR) and the CI checks
 that gate a release, each pinned to the app that reports it (GitHub Actions,
 `15368`, for workflow jobs).
 
-```jsonc
-// ✅ rulesets: main (package / tool)
+```jsonc good
+// rulesets: main (package / tool)
 {
   "name": "main",
   "target": "branch",
@@ -100,8 +101,8 @@ that gate a release, each pinned to the app that reports it (GitHub Actions,
 force-push. Creation stays allowed, so releasing works; once a version tag
 exists it can never point anywhere else.
 
-```jsonc
-// ✅ rulesets: release tags
+```jsonc good
+// rulesets: release tags
 {
   "name": "release tags",
   "target": "tag",
@@ -137,8 +138,8 @@ Every ecosystem the repository uses - including `github-actions` - has an
 entry. Updates are weekly, wait 7 days after a release, and arrive grouped so
 the weekly review is a handful of PRs.
 
-```yaml
-# ✅ .github/dependabot.yml
+```yaml good
+# .github/dependabot.yml
 version: 2
 updates:
   - package-ecosystem: bun            # or npm, cargo, gomod, pip
@@ -187,8 +188,8 @@ default from the `.github` repository. It says:
   followed by a published advisory.
 - **What is supported**: usually the latest release only.
 
-```markdown
-<!-- ✅ SECURITY.md - Reporting a Vulnerability -->
+```markdown good
+<!-- SECURITY.md - Reporting a Vulnerability -->
 Please report security issues privately, not in a public issue, discussion or pull request:
 
 - **Preferred:** use GitHub's private vulnerability reporting. Open this repository's

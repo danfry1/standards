@@ -16,7 +16,8 @@ contract precise, [Error handling](error-handling.md) makes its failures
 explicit, and [Testing](testing.md) makes the proof honest. Examples are in
 TypeScript; the rules apply in any language.
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -29,14 +30,16 @@ map of a package). What that file exports is the contract; everything else is
 private and may change freely. Callers import from the entry point, never from
 a file inside the module.
 
-```ts
-// ✅ the contract, and nothing else
+```ts bad
+// reaching past the boundary couples you to the implementation
+import { roundToCents } from "../billing/internal/money.ts";
+```
+
+```ts good
+// the contract, and nothing else
 // billing/index.ts
 export type { Invoice, InvoiceError } from "./types.ts";
 export { createBilling } from "./billing.ts";
-
-// ❌ reaching past the boundary couples you to the implementation
-import { roundToCents } from "../billing/internal/money.ts";
 ```
 
 If a caller needs something that is not exported, the contract is incomplete:
@@ -49,15 +52,17 @@ a small interface over a lot of behavior; a **shallow** one has an interface
 about as complex as its implementation, so callers pay to learn it and get
 little back.
 
-```ts
-// ❌ shallow: the caller still does all the work, in the right order
+```ts bad
+// shallow: the caller still does all the work, in the right order
 const client = new HttpClient(baseUrl);
 client.setHeader("Authorization", `Bearer ${token}`);
 const res = await client.get(`/users/${id}`);
 if (res.status === 404) { /* ... */ }
 const user = UserSchema.parse(await res.json());
+```
 
-// ✅ deep: one call, every detail behind the boundary
+```ts good
+// deep: one call, every detail behind the boundary
 const result = await users.get(id); // Result<User, UserError>
 ```
 
@@ -72,12 +77,14 @@ Pull complexity down, not up. Defaults, retries, normalization and edge cases
 belong inside the module that understands them, so every caller gets them for
 free instead of each one handling them, or forgetting to.
 
-```ts
-// ❌ every caller has to remember the empty-cart case
+```ts bad
+// every caller has to remember the empty-cart case
 if (cart.items.length === 0) return zeroTotal;
 const total = pricing.total(cart);
+```
 
-// ✅ the module defines the answer for every valid input
+```ts good
+// the module defines the answer for every valid input
 const total = pricing.total(cart); // an empty cart totals zero
 ```
 
@@ -92,11 +99,13 @@ that carry an invariant ([TypeScript rule 9](typescript.md#9-brand-every-primiti
 and put expected failures in the return type as a discriminated union
 ([TypeScript rule 20](typescript.md#20-resultt-e-for-expected-failures-throw-only-for-bugs)).
 
-```ts
-// ❌ says nothing: what can `data` be? what does it throw?
+```ts bad
+// says nothing: what can `data` be? what does it throw?
 export async function charge(data: any): Promise<any>;
+```
 
-// ✅ the whole contract is visible at the boundary
+```ts good
+// the whole contract is visible at the boundary
 export type ChargeError =
   | { kind: "card-declined"; reason: DeclineReason }
   | { kind: "amount-too-small"; minimum: Cents }
@@ -120,16 +129,23 @@ signature: no ORM rows, SDK response objects or framework types crossing the
 boundary ([Error handling rule 9](error-handling.md#9-translate-errors-at-boundaries-dont-leak-foreign-error-types)
 applies the same idea to errors).
 
-```ts
-// ❌ the contract is now "whatever Prisma and Stripe return"
-export function getInvoice(id: string): Promise<Prisma.InvoiceGetPayload<{}>>;
+```ts bad
+// the contract is now "whatever Prisma and Stripe return"
+export function getInvoice(
+  id: string,
+): Promise<Prisma.InvoiceGetPayload<{}>>;
+```
 
-// ✅ the module's own types; the storage choice stays private
+```ts good
+// the module's own types; the storage choice stays private
 /**
  * Returns the invoice with this id.
- * Fails with `not-found` if no invoice has this id, including one that was voided.
+ * Fails with `not-found` if no invoice has this id, including one
+ * that was voided.
  */
-export function getInvoice(id: InvoiceId): Promise<Result<Invoice, InvoiceError>>;
+export function getInvoice(
+  id: InvoiceId,
+): Promise<Result<Invoice, InvoiceError>>;
 ```
 
 ### 6. Validate at the boundary, trust the interior
@@ -149,20 +165,25 @@ implementation as a parameter. It never imports a concrete dependency directly.
 This is what makes the module testable in isolation (rule 9), and it keeps the
 dependency's contract as small as the consumer's actual needs.
 
-```ts
-// ❌ hard-wired: can't run without a real database and the real clock
+```ts bad
+// hard-wired: can't run without a real database and the real clock
 import { db } from "../db/index.ts";
 export function expireTrials() {
   return db.trials.expireBefore(new Date());
 }
+```
 
-// ✅ the module states what it needs; anything that satisfies it plugs in
+```ts good
+// the module states what it needs; anything that satisfies it plugs in
 export type TrialStore = {
   expireBefore(cutoff: Instant): Promise<Result<number, StoreError>>;
 };
 export type Clock = { now(): Instant };
 
-export function createTrials(deps: { store: TrialStore; clock: Clock }) {
+export function createTrials(deps: {
+  store: TrialStore;
+  clock: Clock;
+}) {
   return {
     expire: () => deps.store.expireBefore(deps.clock.now()),
   };
@@ -180,16 +201,20 @@ mutable module-level state, no singletons imported from elsewhere, no reading
 channel is a dependency the contract doesn't show, so isolated tests can't see
 it and a reviewer reading the boundary can't either.
 
-```ts
-// ❌ behavior depends on things the signature never mentions
+```ts bad
+// behavior depends on things the signature never mentions
 let cache = new Map<string, Rate>();
 export function convert(amount: Cents, to: Currency) {
   const rate = cache.get(to) ?? fetchRate(process.env.FX_API_URL!, to);
   // ...
 }
+```
 
-// ✅ configuration and collaborators arrive through the contract
-export function createConverter(deps: { rates: RateSource }) { /* ... */ }
+```ts good
+// configuration and collaborators arrive through the contract
+export function createConverter(deps: { rates: RateSource }) {
+  // ...
+}
 ```
 
 Configuration is read once, at the composition root, validated (rule 6), and
@@ -204,8 +229,8 @@ test that produces it. A test that imports an internal file is testing the
 implementation, and breaks when the implementation is improved
 ([Testing rule 9](testing.md#9-test-observable-behavior-not-implementation)).
 
-```ts
-// ✅ the contract, end to end, with in-memory fakes
+```ts good
+// the contract, end to end, with in-memory fakes
 import { createTrials } from "../trials/index.ts";
 
 it("expires trials that started before the cutoff", async () => {
@@ -232,10 +257,14 @@ export function trialStoreContract(make: () => Promise<TrialStore>) {
   it("returns how many trials it expired", async () => { /* ... */ });
   it("does not expire a trial started exactly at the cutoff", async () => { /* ... */ });
 }
+```
 
-// ✅ the same suite, both sides
-describe("InMemoryTrialStore", () => trialStoreContract(async () => new InMemoryTrialStore()));
-describe("PostgresTrialStore", () => trialStoreContract(() => postgresTrialStore(testDb)));
+```ts good
+// the same suite, both sides
+describe("InMemoryTrialStore", () =>
+  trialStoreContract(async () => new InMemoryTrialStore()));
+describe("PostgresTrialStore", () =>
+  trialStoreContract(() => postgresTrialStore(testDb)));
 ```
 
 This is what lets modules proven in isolation be trusted together: each side of
@@ -267,8 +296,8 @@ every file. Generate the public surface as an artifact (declaration files from
 is out of date. A pull request that touches a contract then shows exactly which
 signatures changed.
 
-```bash
-# ✅ regenerate the contracts; CI fails if the committed copy differs
+```bash good
+# regenerate the contracts; CI fails if the committed copy differs
 tsc -p tsconfig.api.json --emitDeclarationOnly --outDir api/
 git diff --exit-code api/
 ```

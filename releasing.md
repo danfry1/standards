@@ -24,7 +24,8 @@ npm releases run tests where the token is available).
 | Homebrew tap: test-bot bottles, manual publish | [`danfry1/homebrew-tap`](https://github.com/danfry1/homebrew-tap) |
 | A JavaScript action's reproducible `dist/` | [`danfry1/jev-triage` ci.yml](https://github.com/danfry1/jev-triage/blob/main/.github/workflows/ci.yml) |
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -133,8 +134,7 @@ gh attestation verify <file> --repo OWNER/REPO
 - Mint the token per run with `rust-lang/crates-io-auth-action`.
 - `cargo logout` on the maintainer's machine; no API tokens on the account.
 
-```yaml
-# ✅
+```yaml good
 verify-crate:
   runs-on: ubuntu-latest
   timeout-minutes: 20
@@ -179,8 +179,8 @@ publish-crate:
   corruption or a partial swap, not a full swap. The attestation covers the
   full swap.
 
-```yaml
-# ✅ the appended attest job
+```yaml good
+# the appended attest job
 attest:
   needs: [upload]
   runs-on: ubuntu-latest

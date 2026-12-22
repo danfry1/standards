@@ -10,7 +10,8 @@ step that needed it.
 The posture: **every workflow is least-privilege, pinned and scanned**, and the
 job that can publish is the smallest, dullest job in the repository.
 
-Legend: ✅ do · ❌ avoid.
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -21,11 +22,14 @@ Legend: ✅ do · ❌ avoid.
 Tags and branches move. Pin every `uses:` to a 40-character commit SHA with the
 version in a comment, and let Dependabot bump it.
 
-```yaml
-# ✅ immutable, and Dependabot can still read the version
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-# ❌ mutable - whoever moves the tag runs code in your CI
+```yaml bad
+# mutable - whoever moves the tag runs code in your CI
 - uses: actions/checkout@v7
+```
+
+```yaml good
+# immutable, and Dependabot can still read the version
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 ```
 
 A pinned SHA must be reachable from the action's own repository. A commit that
@@ -48,8 +52,16 @@ Reusable workflows are actions too: `uses: owner/repo/.github/workflows/x.yml@<s
 Set the workflow-wide default to `contents: read` (or `{}`), and grant extra
 scopes only on the job that needs them.
 
-```yaml
-# ✅
+```yaml bad
+# every job, including the one running PR code, can write
+permissions: write-all
+
+# grants read on every scope, including ones no job needs
+permissions: read-all
+```
+
+```yaml good
+# read-only by default; one job gets exactly what it needs
 permissions:
   contents: read
 
@@ -59,14 +71,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write   # this job, and only this job, can mint OIDC tokens
-```
-
-```yaml
-# ❌ every job, including the one running PR code, can write
-permissions: write-all
-# ❌ grants read on every scope, including ones no job needs
-permissions: read-all
+      id-token: write # only this job can mint OIDC tokens
 ```
 
 The repository's default `GITHUB_TOKEN` permission is also read-only
@@ -78,8 +83,7 @@ workflow without a `permissions:` block still cannot write.
 `actions/checkout` stores the token in `.git/config` by default, where every
 later step - and any artifact that uploads the workspace - can read it.
 
-```yaml
-# ✅
+```yaml good
 - uses: actions/checkout@<sha> # vX.Y.Z
   with:
     persist-credentials: false
@@ -95,10 +99,13 @@ justify it in a comment. `gh` reads `GH_TOKEN` from the environment, so
 workflow input containing `"; curl ... | sh` becomes part of your script. Pass
 values through `env:` and quote them.
 
-```yaml
-# ❌ template injection
+```yaml bad
+# template injection
 - run: echo "Releasing ${{ github.ref_name }}"
-# ✅ the shell sees a variable, not code
+```
+
+```yaml good
+# the shell sees a variable, not code
 - env:
     TAG: ${{ github.ref_name }}
   run: echo "Releasing $TAG"
@@ -114,8 +121,8 @@ and a write-capable token.
 - A `workflow_run` job that deploys must skip runs triggered by pull requests
   and must not consume artifacts produced by them.
 
-```yaml
-# ✅ a Pages deploy that only follows trusted runs
+```yaml good
+# a Pages deploy that only follows trusted runs
 on:
   workflow_run:
     workflows: [Docs]
@@ -132,8 +139,8 @@ jobs:
 A cache written by a PR or another branch can be restored into a release build
 (cache poisoning). Release and publish jobs restore nothing.
 
-```yaml
-# ✅ release jobs
+```yaml good
+# release jobs
 - uses: actions/setup-node@<sha>
   with:
     node-version: 24
@@ -166,8 +173,7 @@ A release workflow triggers on a version tag and checks, before anything else:
 - the version is not already published (skip rather than fail, so a re-run is
   safe).
 
-```yaml
-# ✅
+```yaml good
 - name: Tag matches Cargo.toml
   env:
     TAG: ${{ github.ref_name }}
@@ -205,8 +211,8 @@ Use a current release: before 1.31, zizmor's default policy accepted tag pins
 for `actions/*`, so `actions/checkout@v7` passed. Dependabot cannot bump a
 version written inside a script, so move the pin deliberately.
 
-```yaml
-# ✅ a justified exception, on the flagged line, visible in review
+```yaml good
+# a justified exception, on the flagged line, visible in review
 # This job pushes the bump branch with the App token, so it keeps credentials.
 - uses: actions/checkout@<sha> # vX.Y.Z # zizmor: ignore[artipacked]
   with:
@@ -220,8 +226,8 @@ version written inside a script, so move the pin deliberately.
 pushing a formula to a tap, a manifest to a bucket - mint a short-lived token
 from a GitHub App scoped to exactly the target repositories.
 
-```yaml
-# ✅ expires in an hour, scoped to one repository and the permissions it needs
+```yaml good
+# expires in an hour, scoped to one repository and the permissions it needs
 - id: app-token
   uses: actions/create-github-app-token@<sha> # vX.Y.Z
   with:

@@ -11,7 +11,8 @@ matchers are the same). Scope: unit and integration tests of logic. DOM /
 component testing (Testing Library) follows the same philosophy but has its own
 query and interaction rules — a separate standard.
 
-Legend: ✅ preferred · ❌ avoid (fake safety).
+Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
+after it shows what to do instead.
 
 ---
 
@@ -23,11 +24,13 @@ Legend: ✅ preferred · ❌ avoid (fake safety).
 are all truthy — so they hide bugs where the function returns *something*, just
 not the right thing. Assert the exact value.
 
-```ts
-// ❌ passes for "ok", [], {}, any non-zero number… proves almost nothing
+```ts bad
+// passes for "ok", [], {}, any non-zero number… proves almost nothing
 expect(isValid(input)).toBeTruthy();
+```
 
-// ✅ pins the real result
+```ts good
+// pins the real result
 expect(isValid(input)).toBe(true);
 expect(user.role).toBe("admin");
 ```
@@ -41,13 +44,18 @@ equal to `{}`, ignores sparse-array holes, and does **not** check that two value
 share a type/class. `toStrictEqual` checks all three. Default to it for deep
 equality.
 
-```ts
-// ❌ toEqual: these all pass and shouldn't
-expect({ a: 1, b: undefined }).toEqual({ a: 1 });        // missing key ignored
-expect([1, , 3]).toEqual([1, undefined, 3]);             // hole vs undefined
-expect(new Point(1, 2)).toEqual({ x: 1, y: 2 });         // class vs plain object
+```ts bad
+// toEqual: these all pass and shouldn't
+// missing key ignored
+expect({ a: 1, b: undefined }).toEqual({ a: 1 });
+// hole vs undefined
+expect([1, , 3]).toEqual([1, undefined, 3]);
+// class vs plain object
+expect(new Point(1, 2)).toEqual({ x: 1, y: 2 });
+```
 
-// ✅ toStrictEqual catches every one of those
+```ts good
+// toStrictEqual catches every one of those
 expect(result).toStrictEqual({ a: 1, b: undefined });
 ```
 
@@ -63,11 +71,12 @@ the default.
 `toHaveBeenCalled()` proves a function ran, not that it ran *correctly*. Assert
 the arguments and the call count.
 
-```ts
-// ❌
+```ts bad
 expect(save).toHaveBeenCalled();
+```
 
-// ✅ exact args + how many times
+```ts good
+// exact args + how many times
 expect(save).toHaveBeenCalledTimes(1);
 expect(save).toHaveBeenCalledWith({ id: "u1", status: "active" });
 ```
@@ -82,11 +91,13 @@ skip it.
 `TypeError` from a typo in the test itself. Pin the error type and a stable part
 of the message or shape.
 
-```ts
-// ❌ passes if it throws for the wrong reason
+```ts bad
+// passes if it throws for the wrong reason
 expect(() => parse(bad)).toThrow();
+```
 
-// ✅ the error you actually expect
+```ts good
+// the error you actually expect
 expect(() => parse(bad)).toThrow(ValidationError);
 expect(() => parse(bad)).toThrow(/missing field: email/);
 await expect(fetchUser(id)).rejects.toThrow(NotFoundError);
@@ -98,8 +109,8 @@ A test with no reachable assertion is green theater. For async/callback code,
 guard that the assertions actually ran with `expect.assertions(n)` —
 otherwise a promise that rejects early can skip every `expect` and still pass.
 
-```ts
-// ✅ proves the catch block was actually reached
+```ts good
+// proves the catch block was actually reached
 it("rejects an expired token", async () => {
   expect.assertions(1);
   try {
@@ -119,11 +130,12 @@ it("rejects an expired token", async () => {
 resolves *after* the test passes and its failure is lost. Always `await` (or
 `return`) it.
 
-```ts
-// ❌ assertion floats; test is green even when it should fail
+```ts bad
+// assertion floats; test is green even when it should fail
 expect(loadConfig()).resolves.toStrictEqual(defaults);
+```
 
-// ✅
+```ts good
 await expect(loadConfig()).resolves.toStrictEqual(defaults);
 ```
 
@@ -135,13 +147,15 @@ Enable `@typescript-eslint/no-floating-promises` so the compiler catches these.
 over an empty array asserts nothing; a misplaced branch never runs its `expect`.
 Parametrize with `it.each` and keep one straight-line path.
 
-```ts
-// ❌ if `cases` is empty, this test passes having asserted nothing
+```ts bad
+// if `cases` is empty, this test passes having asserted nothing
 for (const c of cases) {
   if (c.valid) expect(validate(c.input)).toBe(true);
 }
+```
 
-// ✅ each case is its own visible, countable test
+```ts good
+// each case is its own visible, countable test
 it.each([
   { input: "a@b.co", expected: true },
   { input: "nope",   expected: false },
@@ -158,11 +172,13 @@ of rule 8.
 If the test computes its expectation with the same logic it's testing, it's a
 tautology that passes even when both are wrong. Write the literal expected value.
 
-```ts
-// ❌ tautology — reuses the function under test (or its formula)
+```ts bad
+// tautology — reuses the function under test (or its formula)
 expect(slug(title)).toBe(title.toLowerCase().replace(/\s+/g, "-"));
+```
 
-// ✅ a human-verified literal
+```ts good
+// a human-verified literal
 expect(slug("Hello World")).toBe("hello-world");
 ```
 
@@ -173,11 +189,13 @@ queue, a row written. Don't assert that a private helper was called or that
 internal state took a value; those pass while the behavior is broken and break
 while the behavior is fine. The more a test mocks, the less it tests.
 
-```ts
-// ❌ couples the test to how it's done; survives a total rewrite of behavior
+```ts bad
+// couples the test to how it's done; survives a total rewrite of behavior
 expect(service["recalculateInternals"]).toHaveBeenCalled();
+```
 
-// ✅ asserts the outcome a user cares about
+```ts good
+// asserts the outcome a user cares about
 expect(await service.totalFor(cart)).toStrictEqual({ cents: 1299 });
 ```
 
@@ -225,8 +243,8 @@ A large snapshot is reviewed once, then updated with `-u` forever — it asserts
 assertions. When a snapshot genuinely earns its place (small, stable serialized
 output), keep it *inline* and small so the expectation is reviewable in the test.
 
-```ts
-// ✅ small, local, reviewable
+```ts good
+// small, local, reviewable
 expect(formatTree(node)).toMatchInlineSnapshot(`"a > b > c"`);
 ```
 
@@ -246,9 +264,11 @@ coverage number.
 `it("works")` / `test("user")` tell you nothing when they fail. Name the expected
 behavior and the condition that triggers it.
 
-```ts
-// ❌ it("user")
-// ✅
+```ts bad
+// it("user")
+```
+
+```ts good
 it("returns 401 when the token is expired", () => { /* … */ });
 ```
 
