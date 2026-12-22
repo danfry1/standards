@@ -371,6 +371,14 @@ const CHECKS: { readonly [id: CheckId]: (ctx: Context) => Promise<CheckResult> }
     return problems.length === 0 ? pass() : fail(problems.join('; '));
   },
 
+  async 'settings.immutable-releases'({ repo }) {
+    const path = `/repos/${OWNER}/${repo}/immutable-releases`;
+    const { status, body } = await api(path, { allow: [404] });
+    const r = from(path);
+    const enabled = status === 200 && r.boolean(r.object(body, '(body)')['enabled'], 'enabled');
+    return enabled ? pass() : fail('immutable releases are off');
+  },
+
   async 'rulesets.no-classic-protection'({ repo, meta }) {
     const { status } = await api(`/repos/${OWNER}/${repo}/branches/${meta.defaultBranch}/protection`, {
       allow: [404],

@@ -58,6 +58,13 @@
       "description": "The default GITHUB_TOKEN is read-only and Actions cannot approve pull requests."
     },
     {
+      "id": "settings.immutable-releases",
+      "tiers": ["package", "tool"],
+      "automated": true,
+      "doc": "releasing.md#5-tags-are-permanent-fix-forward",
+      "description": "Immutable releases are enabled, so a published release's tag and files cannot change."
+    },
+    {
       "id": "rulesets.no-classic-protection",
       "tiers": "all",
       "automated": true,
