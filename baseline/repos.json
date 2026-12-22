@@ -41,14 +41,6 @@
     "typed-css-imports": {
       "tier": "package"
     },
-    "typediff": {
-      "tier": "package",
-      "exceptions": {
-        "rulesets.main-pr-required": "Light ruleset until the release rework (the current release pushes a bundled-action commit).",
-        "rulesets.release-tags-locked": "The current release force-moves its v* tag onto the commit with the bundled action; locked once the release is reworked.",
-        "settings.immutable-releases": "Needs the same release rework: an immutable release locks its tag, and the current release moves it."
-      }
-    },
     "vitest-native": {
       "tier": "package",
       "exceptions": {
