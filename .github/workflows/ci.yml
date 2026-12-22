@@ -1,8 +1,8 @@
 name: CI
 
 # Checks the repository against itself: links and anchors between the
-# standards, the baseline's consistency with the drift check, the scripts'
-# types, a dependency audit, and zizmor on every workflow here.
+# standards, the baseline's consistency with the drift check, the types of the
+# scripts and of the standards' examples, a dependency audit, and zizmor on every workflow here.
 on:
   push:
     branches: [main]
@@ -40,6 +40,9 @@ jobs:
 
       - name: Links, anchors and baseline consistency
         run: node baseline/self-check.ts
+
+      - name: Examples in the standards compile
+        run: node baseline/check-examples.ts
 
   audit:
     name: Audit dependencies

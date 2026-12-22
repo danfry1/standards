@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check": "node baseline/self-check.ts"
+    "check": "node baseline/self-check.ts && node baseline/check-examples.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
