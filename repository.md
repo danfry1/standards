@@ -47,6 +47,7 @@ releases can carry provenance.
 | Secret scanning push protection | on |
 | Default `GITHUB_TOKEN` permission | read |
 | Actions can create and approve pull requests | off |
+| Immutable releases (`package` and `tool`) | on |
 
 Turning the token default to read-only is safe only after checking every
 workflow either declares `permissions:` or needs nothing more than read. Check
@@ -217,6 +218,21 @@ supply-chain risk, because agents act on them.
 `SECURITY.md` and other community health files that apply everywhere live in
 the account's public `.github` repository. A repository adds its own copy only
 when it says something different (supported versions, supply-chain details).
+
+### 9. A leaked secret is rotated, not deleted
+
+Push protection catches the token formats it knows. When a secret gets through
+anyway, removing it in a new commit does nothing: it is still in the history, in
+every fork and clone, and bots find public ones within minutes.
+
+1. **Revoke it at the source first**, then issue a new one.
+2. **Check the provider's logs** for use between the push and the revocation.
+3. **Then clean up.** Rewriting history is optional once the secret is dead, and
+   never a substitute for step 1.
+
+Keep secrets out of reach to begin with. `.env` files are ignored by git, and
+`.env.example` lists the names without values. Prefer credentials that expire,
+such as OIDC and App tokens, over ones that last until somebody remembers them.
 
 ---
 

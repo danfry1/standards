@@ -87,6 +87,10 @@ Delete expired and unused personal access tokens; there should be none.
 - Publish a **contact address on a domain you own** (`dan@`, `security@`), with
   SPF, DKIM and DMARC. Move DMARC to `p=reject` once legitimate mail passes; for
   a domain that sends nothing else, that can be days, not weeks.
+- **The domain is now part of the chain.** Whoever takes over the domain receives
+  its mail, password resets included. Protect the registrar account like the
+  inbox (rule 3), lock transfers, and turn on auto-renewal with a card that won't
+  expire unnoticed. Don't let a domain lapse while any account still uses it.
 - Keep old addresses as **verified secondary emails** forever: removing one
   unlinks every past commit made with it from your profile.
 - Registry profiles (npm, crates.io) use the domain address too.
@@ -104,4 +108,5 @@ once a quarter:
 - [ ] No personal access tokens; each GitHub App has one key
 - [ ] OAuth apps, GitHub Apps, SSH keys and sessions reviewed
 - [ ] No personal or recovery address in any `SECURITY.md` or package metadata
+- [ ] Registrar account has a passkey; the domain is locked and set to auto-renew
 - [ ] DMARC at `p=reject` on the contact domain

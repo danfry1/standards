@@ -68,24 +68,38 @@ minimumReleaseAge = 604800
 minimumReleaseAge: 10080
 ```
 
+```ini good
+# .npmrc (npm >= 11.10) - days
+min-release-age=7
+```
+
+Three package managers, three units: check the number, not just that the setting
+exists. npm's and Bun's are off by default, and pnpm's default is one day.
+
 Installs from a committed lockfile are unaffected; the gate applies when a
 version is resolved. Floating tags (`@latest`, `@next`) silently resolve to the
 newest version old enough, rather than failing.
 
 **Security fixes younger than the window.** When an advisory's fix is newer than
-7 days, exclude that one package temporarily and remove the exclusion once the
+7 days, exclude that one version temporarily and remove the exclusion once the
 fix has aged. Never lower the window for everything.
 
 ```toml
 [install]
 minimumReleaseAge = 604800
-minimumReleaseAgeExcludes = ["undici"]   # temporary: GHSA-xxxx, fix published 2 days ago
+# temporary: GHSA-xxxx, fix published 2 days ago
+minimumReleaseAgeExcludes = ["undici@X.Y.Z"]
 ```
 
 ### 3. Vet a dependency before it enters the tree
 
-Adding a package is a security decision. Before it lands, check:
+Adding a package is a security decision, and a person makes it. Before it lands,
+check:
 
+- **That it is the package you meant.** Follow the link from the project's own
+  site or repository. Coding agents invent plausible names, and attackers
+  register them, so an agent proposes a dependency and never installs one on its
+  own.
 - **Who publishes it**: the registry's publisher field and provenance
   (`npm view <pkg>@<version> _npmUser dist.attestations`). A release published
   by CI with provenance is a stronger signal than a hand publish.
@@ -141,22 +155,30 @@ cargo build --locked              # and cargo package/publish --locked
 go build -mod=readonly ./...
 ```
 
+The same applies to tools run without installing them. `npx some-tool` in a
+workflow fetches whatever was published last. Make it a dev dependency, or pin
+an exact version.
+
 A lockfile diff that changes integrity hashes without changing versions is a
 red flag, not a rebase artifact.
 
 ### 6. Default-deny install scripts
 
 `preinstall`/`postinstall` scripts run arbitrary code on every machine that
-installs - a top malware delivery vector.
+installs - a top malware delivery vector. Allow the few packages that need a
+native build, by name, and nothing else.
 
 - **Bun** runs install scripts for a built-in allow-list of popular packages
   unless `package.json` says otherwise. A *missing* `trustedDependencies` field
   means that list applies; set it explicitly, empty or with a justified list.
   `ignoreScripts = true` under `[install]` in `bunfig.toml` turns off every
   script instead.
-- **npm**: `ignore-scripts=true` in `.npmrc`.
-- **pnpm** default-denies; allow only what needs a native build, with
-  `onlyBuiltDependencies` (pnpm 10) or `allowBuilds` (pnpm 11).
+- **npm** blocks unapproved scripts from version 12. Record decisions in
+  `allowScripts` in `package.json`, and set `strict-allow-scripts=true` so an
+  unreviewed script fails the install instead of printing a warning. Before 12,
+  set `ignore-scripts=true`, which also skips your own `pre` and `post` scripts.
+- **pnpm** blocks them by default; allow packages with `onlyBuiltDependencies`
+  (pnpm 10) or `allowBuilds` (pnpm 11 and later).
 
 ```jsonc good
 // package.json (Bun) - no dependency runs an install script
@@ -164,9 +186,13 @@ installs - a top malware delivery vector.
 ```
 
 ```ini good
-# .npmrc
-ignore-scripts=true
+# .npmrc (npm >= 12)
+strict-allow-scripts=true
 ```
+
+Dependencies fetched from a git repository or a URL skip the registry, and with
+it the cooldown, signatures and provenance. npm 12 refuses them by default; keep
+it that way.
 
 Any job that holds a publishing credential installs with scripts disabled, or
 installs nothing at all (see [GitHub Actions](github-actions.md#7-split-build-from-publish)).
@@ -267,7 +293,29 @@ installed tree where the registry supports it.
 npm audit signatures   # registry signatures + provenance attestations
 ```
 
-A failed verification fails the build.
+A failed verification fails the build. The command needs a tree installed by npm.
+On pnpm, `trustPolicy: no-downgrade` goes further: it refuses a version published
+with weaker evidence than earlier ones, which is what a release from a stolen
+token looks like.
+
+### 13. Know what you will do when a dependency is compromised
+
+The gates above lower the odds; they don't make them zero. Decide the response
+before you need it. When a package in your tree turns out to be malicious:
+
+1. **Find out whether you ran it.** Search every lockfile, on every branch, for
+   the exact bad versions, and check CI logs for installs during the window. A
+   lockfile that never held the version means a frozen install never fetched it.
+2. **If it ran, treat that machine as compromised.** Install-time malware reads
+   whatever the user can read, so removing the package is not enough. Isolate the
+   machine first: some malware reacts when its access is revoked.
+3. **Rotate everything that machine could reach**, from a clean one: registry and
+   GitHub sessions, SSH keys, cloud credentials, `.env` files, CI secrets.
+   Revoke, don't just replace.
+4. **Check what was done with it**: unexpected releases, new workflows, deploy
+   keys, repositories, GitHub Apps.
+5. **Pin past it**, then write down what let it in and which rule would have
+   stopped it.
 
 ---
 
@@ -283,6 +331,7 @@ A failed verification fails the build.
 | Audit job | the audit runs on pull requests in its own job | by hand |
 | Backlog | no Dependabot PR older than 30 days | yes |
 | Exact pins | `syncpack lint` (or equivalent) in CI | by hand |
+| Incident plan | someone can say which credentials each machine and job can reach | by hand |
 
 The automated rows are checked across every repository weekly by the
 [drift check](https://github.com/danfry1/standards#the-baseline-and-the-drift-check).

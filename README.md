@@ -21,8 +21,9 @@ every test pins real behavior and can actually fail. In the supply chain, a
 compromised dependency, action or token finds nothing to grab.
 
 Each standard is a short, self-contained document of numbered rules with
-examples of what to do and what to avoid. The ones a machine can check are
-checked across every repository by the [drift check](#the-drift-check).
+examples of what to do and what to avoid. The TypeScript in them is compiled in
+CI, and the rules a machine can check are checked across every repository by the
+[drift check](#the-drift-check).
 
 ## The standards
 
@@ -31,17 +32,17 @@ checked across every repository by the [drift check](#the-drift-check).
 | Standard | What it covers |
 | --- | --- |
 | [Module design](design.md) | 13 rules for code you can audit at its boundaries: deep modules, typed contracts that show every failure, dependencies passed in, no hidden channels, each module tested in isolation with fakes proven against the real thing, and contract changes visible in review. |
-| [TypeScript](typescript.md) | 27 rules for config-independent type strictness: discriminated unions, branded primitives, precise generics, `unknown` at boundaries, `Result` over throwing, and no `any`, `enum` or unchecked `as`. |
-| [Error handling](error-handling.md) | 14 rules so no error is ever opaque: typed errors with a literal discriminant, structured context, a preserved `cause`, narrowing instead of casting in `catch`, and one top-level handler. |
-| [Testing](testing.md) | 19 rules for tests that catch regressions rather than granting false confidence: exact assertions, specific errors, determinism, isolation, and behavior over implementation. |
+| [TypeScript](typescript.md) | 26 rules for config-independent type strictness: discriminated unions, branded primitives, precise generics, `unknown` at boundaries, `Result` over throwing, and no `any`, `enum` or unchecked `as`. |
+| [Error handling](error-handling.md) | 14 rules so no error is ever opaque: typed errors with a literal discriminant, structured context, a preserved `cause`, narrowing instead of casting in `catch`, failures returned or thrown for the right reason, deadlines on every wait, and one top-level handler. |
+| [Testing](testing.md) | 21 rules for tests that catch regressions rather than granting false confidence: exact assertions, specific errors, determinism, isolation, behavior over implementation, a failing test before every fix, and no weakening a test to get to green. |
 
 **Supply chain and operations**
 
 | Standard | What it covers |
 | --- | --- |
-| [Supply-chain security](supply-chain-security.md) | 12 rules for the code you pull in: a 7-day cooldown at update and install time, exact pins, frozen installs, default-deny install scripts, owning your package names, an audit gate, and checking what actually runs. |
-| [GitHub Actions](github-actions.md) | 15 rules for CI that can't be turned against you: verified SHA pins, read-only tokens, no persisted credentials, no script injection, no release caches, an isolated publish job, and zizmor on every workflow. |
-| [Repository](repository.md) | 8 rules for how a repository is configured: tiers, security settings, rulesets on `main` and release tags, written-down exceptions, Dependabot, and a security policy a solo maintainer can keep. |
+| [Supply-chain security](supply-chain-security.md) | 13 rules for the code you pull in: a 7-day cooldown at update and install time, exact pins, frozen installs, default-deny install scripts, owning your package names, an audit gate, checking what actually runs, and a plan for the day one is compromised. |
+| [GitHub Actions](github-actions.md) | 15 rules for CI that can't be turned against you: verified SHA pins and lockfiles, read-only tokens, no persisted credentials, no script injection, no release caches, an isolated publish job, and zizmor on every workflow. |
+| [Repository](repository.md) | 9 rules for how a repository is configured: tiers, security settings, rulesets on `main` and release tags, written-down exceptions, Dependabot, and a security policy a solo maintainer can keep, and what to do about a leaked secret. |
 | [Releasing](releasing.md) | How releases ship on every channel — npm, crates.io, binaries, Homebrew, Scoop and GitHub Actions — keyless, traceable and approved by a human, plus how to handle a security release. |
 | [Maintainer accounts](accounts.md) | 7 rules for the people behind it: passkeys, offline recovery codes, the recovery inbox as master key, no standing credentials, no personal access tokens, and a contact address on your own domain. |
 
@@ -136,9 +137,10 @@ without a reason, past its date, or no longer needed is reported.
 **CI.** [`ci.yml`](.github/workflows/ci.yml) runs on every pull request: links
 and anchors between the standards, the baseline against the drift check
 ([`baseline/self-check.ts`](baseline/self-check.ts)), a typecheck of the
-scripts under the strict config in
-[`skills/typescript-strict`](skills/typescript-strict/SKILL.md), a dependency
-audit, and zizmor on the workflows. The scripts have no runtime dependencies;
+scripts and of the standards' examples
+([`baseline/check-examples.ts`](baseline/check-examples.ts)) under the strict
+config in [`skills/typescript-strict`](skills/typescript-strict/SKILL.md), a
+dependency audit, and zizmor on the workflows. The scripts have no runtime dependencies;
 TypeScript and the Node types are dev dependencies for the typecheck.
 
 **The website.** <https://danfry.dev/standards.md> and `/standards/<topic>.md`
