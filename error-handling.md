@@ -3,19 +3,20 @@
 How to handle failure so that **no error is ever opaque**. Two invariants run
 through every rule:
 
-1. **A caught error is never left as `unknown`.** Every value that reaches a
-   `catch` is narrowed to a known type before anything reads it — no
+1. **A caught error is never read as `unknown`.** Every value that reaches a
+   `catch` is narrowed to a known type before anything reads it: no
    `(e as Error).message`, no blind `e.code`.
-2. **A thrown error is never a bare `Error`.** Everything thrown is a custom
-   error carrying the structured context needed to *catch it precisely* and
-   *understand why it happened* — a discriminant, the inputs that triggered it,
-   and the original `cause`.
+2. **An error someone may need to handle is never a bare `Error`.** It is a
+   class with a literal code, the inputs that triggered it, and the original
+   `cause`.
 
-The two ends meet: throws are typed and contextful so catches can narrow them
-exhaustively. This standard is about *exceptional* failure (bugs, broken
-invariants, infrastructure faults). Expected, in-domain failures should be
-*values* — see [`Result<T, E>`](typescript.md) (TypeScript rule 20) — and most
-of what follows applies to the `error` channel of a `Result` just the same.
+The two ends meet: throws are typed so that catches can narrow them.
+
+Not every failure should be thrown. One the caller is expected to deal with is
+returned as a value; one the caller can't sensibly deal with is thrown.
+[Rule 10](#10-return-expected-failures-throw-the-rest) draws the line. The same
+error classes serve both: they go in the `error` channel of a `Result` or after
+`throw`.
 
 Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
 after it shows what to do instead.
@@ -24,332 +25,416 @@ after it shows what to do instead.
 
 ## Core rules
 
-### 1. Never throw a bare `Error` — throw a typed, contextful custom error
+### 1. Never throw a bare `Error` that someone may need to handle
 
-`throw new Error("failed")` produces a value a catcher can only re-inspect by
-substring-matching the message. Define an error *class* per failure mode, give it
-a stable discriminant, and attach the data that explains the failure.
+`throw new Error("failed")` produces a value a catcher can only inspect by
+matching the message. Define an error class per failure mode and attach the
+data that explains it.
 
 ```ts bad
-// untyped, contextless — the catcher learns nothing it can branch on
-throw new Error(`payment failed for ${userId}`);
+// the catcher learns nothing it can branch on
+throw new Error(`ledger out of balance for ${accountId}`);
 ```
 
 ```ts good
-// a typed error carrying everything needed to catch and diagnose it
-throw new PaymentDeclinedError({
-  userId,
-  amountCents,
-  declineCode: "insufficient_funds",
-  cause: gatewayError,
-});
+// everything needed to catch and diagnose it
+throw new LedgerMismatchError({ accountId, expectedCents, actualCents });
 ```
 
-A throw is an API. Its type is part of that API; its message is for humans, not
-for control flow.
+A throw is part of an API. Its type is for code; its message is for people.
 
-### 2. Give every error a stable, literal discriminant
+The exception is an assertion that can only fire on a bug, such as
+`assertNever`. No caller branches on it, so a plain `Error` with a clear
+message is enough.
 
-Branch on a `readonly code` (or `kind`/`name`) literal, never on the message or
-on `instanceof` chains alone. A literal discriminant lets a catch narrow
-exhaustively and makes adding a new failure mode a compile error at every
-handler (per the discriminated-union model in [TypeScript](typescript.md) rules
-6 and 20).
+### 2. One base class, with a literal `code`
 
-```ts
+Every error extends one base class and declares a literal `code`. Branch on the
+code or the class, never on the message. Because the codes form a union, adding
+one is a compile error in every exhaustive handler (rule 13).
+
+```ts good
 type AppErrorCode =
   | "validation"
   | "not_found"
   | "unauthorized"
-  | "payment_declined"
+  | "ledger_mismatch"
   | "upstream_unavailable";
 
-abstract class AppError extends Error {
+type ErrorContext = Readonly<Record<string, string | number | boolean | null>>;
+
+abstract class AppError<C extends ErrorContext = ErrorContext> extends Error {
   abstract readonly code: AppErrorCode;
+  readonly context: C;
+
+  constructor(message: string, context: C, options?: ErrorOptions) {
+    super(message, options); // carries `cause`
+    this.name = new.target.name;
+    this.context = context;
+  }
 }
-```
 
-Renaming a message must never break a handler; changing a `code` should.
+class NotFoundError extends AppError<{ entity: string; id: string }> {
+  override readonly code = "not_found";
 
-### 3. Errors carry structured context as fields, not interpolated strings
-
-The data that explains *why* belongs in typed fields the catcher can read — not
-baked into the message where only a regex can recover it. Put the human summary
-in `message` *and* the machine-readable facts in fields.
-
-```ts bad
-// the only way to recover `field`/`max` is to parse the string
-throw new Error(`field "title" exceeds 80 chars`);
-```
-
-```ts good
-// readable message + structured, queryable context
-class ValidationError extends AppError {
-  readonly code = "validation" as const;
-  constructor(
-    readonly field: string,
-    readonly reason: "required" | "too_long" | "bad_format",
-    readonly detail?: Readonly<Record<string, unknown>>,
-  ) {
-    super(`validation failed on "${field}": ${reason}`);
+  constructor(context: { entity: string; id: string }, options?: ErrorOptions) {
+    super(`${context.entity} ${context.id} not found`, context, options);
   }
 }
 ```
 
-### 4. Always preserve the original `cause`
+Every constructor has the same shape, context first and `{ cause }` second, so
+nobody has to look up how to build one. Rewording a message must never break a
+handler; changing a `code` should. Use `code` in logic and keep `name` for
+people: a minifier can rename classes.
 
-When you wrap or translate an error, pass the original through the standard
-`cause` option (ES2022). Dropping it discards the stack and the root reason —
-the exact thing rule 1 exists to keep.
+### 3. Put context in fields, not in the message
+
+The data that explains a failure belongs in typed fields. Put a readable
+summary in `message` as well.
 
 ```ts bad
-// original error and its stack are gone
-catch (e) {
-  throw new UpstreamError("inventory lookup failed");
+// the only way to recover the field and the limit is to parse the string
+throw new Error(`field "title" exceeds 80 chars`);
+```
+
+```ts good
+type InvalidField = {
+  field: string;
+  reason: "required" | "too_long" | "bad_format";
+};
+
+class ValidationError extends AppError<InvalidField> {
+  override readonly code = "validation";
+
+  constructor(context: InvalidField, options?: ErrorOptions) {
+    const { field, reason } = context;
+    super(`${field} is invalid: ${reason}`, context, options);
+  }
+}
+
+const error = new ValidationError({ field: "title", reason: "too_long" });
+error.context.reason; // "required" | "too_long" | "bad_format"
+```
+
+### 4. Always preserve the original `cause`
+
+When you wrap an error, pass the original through the standard `cause` option.
+Dropping it discards the stack and the root reason.
+
+```ts bad
+// the original error and its stack are gone
+try {
+  return await inventory.lookup(sku);
+} catch {
+  throw new UpstreamError({ service: "inventory", sku });
 }
 ```
 
 ```ts good
 // the chain is preserved end to end
-catch (e) {
-  throw new UpstreamError("inventory lookup failed", {
-    cause: toError(e),          // rule 6
-    service: "inventory",
-    sku,
-  });
+async function stockOf(sku: string): Promise<number> {
+  try {
+    return await inventory.lookup(sku);
+  } catch (e) {
+    throw new UpstreamError({ service: "inventory", sku }, { cause: e });
+  }
 }
 ```
 
-Custom error constructors must accept and forward `{ cause }` to
-`super(message, { cause })`.
+`cause` accepts any value, so the caught value can go in as it is.
 
-### 5. A caught value is `unknown` — narrow it before reading anything
+### 5. A caught value is `unknown`: narrow it before reading anything
 
-`catch (e)` binds `e` as `unknown` (enable `useUnknownInCatchVariables`, on under
-`strict`). JavaScript lets code `throw` *any* value — a string, `undefined`, a
-plain object — so the type is honest: you don't yet know what you have. Narrow
-before you touch it; never assert.
+JavaScript lets code throw anything: a string, `undefined`, a plain object. Under
+`strict`, `catch (e)` binds `e` as `unknown`, which is honest. Narrow before you
+touch it.
 
 ```ts bad
-// blind cast — explodes if something threw a string or null
-catch (e) {
+// a blind cast: crashes if something threw null
+try {
+  await sync();
+} catch (e) {
   log((e as Error).message);
 }
 ```
 
 ```ts good
-// narrow with a guard, then handle each known shape
-catch (e) {
-  if (isAppError(e)) return handleAppError(e); // rule 6
-  throw e; // rule 8 — not ours to swallow
+try {
+  await sync();
+} catch (e) {
+  if (!(e instanceof UpstreamError)) throw e; // not ours (rule 7)
+  log(`${e.context.service} is down, retrying later`);
+  await scheduleRetry();
 }
 ```
 
-This is the runtime companion to rule 1: typed throws are only useful if catches
-refuse to treat them as `unknown`.
+### 6. Narrow with guards and one normalizer, never with `as`
 
-### 6. Narrow with type guards and a normalizer — never `as`
+`instanceof` narrows to a class. For code that must accept anything, such as a
+logger or the top-level handler, keep a single function that turns any thrown
+value into an `Error`.
 
-Provide a guard per error family and a single normalizer that turns *any* thrown
-value into a known `Error`. Every `catch` goes through one of them.
-
-```ts
+```ts good
 function isAppError(e: unknown): e is AppError {
   return e instanceof AppError;
 }
 
-// any thrown value -> a real Error, with the original kept as `cause`
+// any thrown value becomes a real Error, with the original kept as `cause`
 function toError(e: unknown): Error {
   if (e instanceof Error) return e;
   return new Error(`non-Error thrown: ${typeof e}`, { cause: e });
 }
 ```
 
-With these, no handler ever sees `unknown` past its first line, and no `catch`
-needs an `as` (TypeScript rules on the two sanctioned roads from `unknown`).
+`instanceof` fails when the error comes from another copy of the package or
+another realm (an iframe, a worker, a `vm` context). A library should also
+document its codes, so consumers can check `code` instead.
 
-### 7. Catch only what you can handle here; let everything else propagate
+### 7. Catch only what you can handle here
 
-A `catch` that isn't narrowed catches *everything* — including the
-`TypeError` from a bug three frames down — and turns a loud failure into silent
-wrong behavior. Catch the specific code you can act on; re-throw the rest
-unchanged so it surfaces where someone can.
+A `catch` that isn't narrowed catches everything, including the `TypeError`
+from a bug three frames down, and turns a loud failure into quiet wrong
+behavior. Handle the case you understand and re-throw the rest unchanged.
 
 ```ts bad
-// swallows unrelated bugs as if they were the not-found case
-try { return await load(id); }
-catch { return null; }
-```
-
-```ts good
-// handle the one case you understand; propagate the rest with its context
-try { return await load(id); }
-catch (e) {
-  if (isAppError(e) && e.code === "not_found") return null;
-  throw e;
+// a bug in load() now looks like "no such record"
+async function find(id: string) {
+  try { return await load(id); }
+  catch { return null; }
 }
 ```
 
-### 8. Never swallow — no empty `catch`, no log-and-continue
+```ts good
+async function find(id: string) {
+  try {
+    return await load(id);
+  } catch (e) {
+    if (e instanceof NotFoundError) return null;
+    throw e;
+  }
+}
+```
 
-An empty `catch {}`, or one that only logs and falls through, converts a failure
-into corrupt state that surfaces far away. Every catch must do exactly one:
-**handle** (and recover), **translate** (rule 9), or **re-throw**. "Log and
-continue" is none of those.
+Keep the `try` block small. Every extra line inside it is another failure the
+`catch` might mistake for the one it was written for.
+
+### 8. Never swallow an error
+
+An empty `catch`, or one that only logs and carries on, turns a failure into bad
+state that surfaces far away. Every `catch` does one of three things: **handle**
+the failure and recover, **translate** it (rule 9), or **re-throw** it.
 
 ```ts bad
-// the operation failed but the program proceeds as if it succeeded
-try { await persist(order); } catch (e) { console.error(e); }
+// the order was not saved, and the program continues as if it was
+try { await persist(order); }
+catch (e) { console.error(e); }
 ```
 
 ```ts good
-// translate to a domain error and stop the broken path
-try { await persist(order); }
-catch (e) {
-  throw new PersistError({ entity: "order", id: order.id, cause: toError(e) });
+try {
+  await persist(order);
+} catch (e) {
+  throw new PersistError({ entity: "order", id: order.id }, { cause: e });
+}
+```
+
+Some work is optional: analytics, a cache write, cleanup after a failure.
+Failing there must not fail the caller. Say so in a comment and record the
+failure somewhere it is counted, so "optional" doesn't become "broken for a
+month".
+
+```ts good
+try {
+  await cache.set(key, value);
+} catch (e) {
+  // Optional: the value is already in the database, and the next read refills it.
+  metrics.increment("cache.write_failed");
+  log(toError(e).message);
 }
 ```
 
 ### 9. Translate errors at boundaries; don't leak foreign error types
 
-Where an external dependency's errors enter your code (DB driver, HTTP client,
-parser), convert them once into your own error union. Inside the domain, every
-error is an `AppError`; raw `PrismaClientKnownRequestError` / `FetchError` /
-`ZodError` never travel past the adapter that produced them.
+Where a dependency's errors enter your code (a database driver, an HTTP client,
+a parser), convert them once into your own. A driver's error class never
+travels past the adapter that called the driver.
 
-```ts
-async function getUser(id: UserId): Promise<User> {
+```ts good
+async function getUser(id: UserId): Promise<Result<User, NotFoundError>> {
   try {
-    return await db.user.findUniqueOrThrow({ where: { id } });
+    return ok(await db.user.findUniqueOrThrow({ where: { id } }));
   } catch (e) {
-    if (isPrismaNotFound(e)) throw new NotFoundError({ entity: "user", id, cause: e });
-    throw new UpstreamError("db.getUser failed", { cause: toError(e), id });
+    // expected: the caller decides what a missing user means
+    if (isRecordNotFound(e)) {
+      return err(new NotFoundError({ entity: "user", id }, { cause: e }));
+    }
+    // not expected: no caller can fix the database
+    throw new UpstreamError({ service: "database" }, { cause: e });
   }
 }
 ```
 
-This is what keeps rule 5's narrowing finite: callers handle *your* codes, not
-the open-ended error zoo of every transitive dependency.
+Callers then handle your codes, not the errors of every dependency underneath.
 
-### 10. Prefer `Result<T, E>` for expected failures; reserve `throw` for the exceptional
+### 10. Return expected failures; throw the rest
 
-If a failure is a normal outcome the caller must reckon with — validation,
-not-found, a declined card — return it as a value so the type system forces
-handling and there's no hidden control flow. Throw for broken invariants,
-programmer error, and faults no local caller can sensibly handle. (Full model:
-[TypeScript](typescript.md) rule 20.)
-
-```ts
-// expected outcome -> value the caller must destructure
-function parseAmount(raw: string): Result<Cents, ValidationError> { /* … */ }
-
-// genuinely exceptional -> throw a typed error
-function assertInvariant(cond: boolean, ctx: InvariantContext): asserts cond {
-  if (!cond) throw new InvariantError(ctx);
-}
-```
-
-Don't throw to signal an ordinary branch, and don't return a `Result` for a
-state that means the program is already broken.
-
-### 11. Make errors serializable and safe to log
-
-An error is only as useful as what survives into the logs. `Error` fields don't
-JSON-stringify by default and `cause` chains are easy to lose. Give the base
-class a `toJSON` that emits the discriminant, the context fields, and a flattened
-cause — and keep secrets out of it.
-
-```ts
-abstract class AppError extends Error {
-  abstract readonly code: AppErrorCode;
-  toJSON() {
-    return {
-      code: this.code,
-      message: this.message,
-      ...this.context,                       // typed, non-sensitive fields
-      cause: this.cause instanceof Error
-        ? { name: this.cause.name, message: this.cause.message }
-        : this.cause,
-    };
-  }
-}
-```
-
-Never put tokens, passwords, or full PII in error context; log an identifier, not
-the secret.
-
-### 12. Set up custom error classes correctly (prototype, name, stack)
-
-Subclassing the built-in `Error` has two well-known traps: under transpilation to
-ES5 the prototype chain breaks (so `instanceof` — rule 6 — silently fails), and
-`name` defaults to `"Error"`. Fix both in the base class once.
-
-```ts
-abstract class AppError extends Error {
-  abstract readonly code: AppErrorCode;
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = new.target.name;                 // real subclass name in stacks
-    Object.setPrototypeOf(this, new.target.prototype); // instanceof works post-transpile
-  }
-}
-```
-
-### 13. No floating rejections — type and await every async failure path
-
-An async function that can fail is the async form of a throw; the same typing and
-the same "don't swallow" rules apply. An un-awaited promise rejects into the void
-and is lost. `await` (or explicitly handle) every promise, and enable
-`@typescript-eslint/no-floating-promises`.
+If a failure is a normal outcome the caller must deal with (invalid input, not
+found, a declined card), return it, so the type system makes the caller handle
+it. Throw for broken invariants, programmer errors and faults no local caller
+can fix. The full model is in
+[TypeScript rule 19](typescript.md#19-resultt-e-for-expected-failures-throw-only-for-bugs).
 
 ```ts bad
-// rejection escapes the try; the catch never sees it
-try { void persist(order); } catch (e) { /* never runs */ }
+// nothing in the signature says this fails on ordinary input
+function parseAmount(raw: string): Cents {
+  if (!/^\d+$/.test(raw)) {
+    throw new ValidationError({ field: "amount", reason: "bad_format" });
+  }
+  return toCents(raw);
+}
 ```
 
 ```ts good
-// awaited — failure is caught and translated (rule 9)
-try { await persist(order); }
-catch (e) {
-  throw new PersistError({ id: order.id, cause: toError(e) });
+function parseAmount(raw: string): Result<Cents, ValidationError> {
+  if (/^\d+$/.test(raw)) return ok(toCents(raw));
+  return err(new ValidationError({ field: "amount", reason: "bad_format" }));
 }
 ```
 
-### 14. One handler at the top translates errors to responses/exit codes
+A useful test: if the caller's next line would be `try`, it should have been a
+`Result`. Don't return a `Result` for a state that means the program is already
+broken.
 
-Domain code throws typed errors; it does not format HTTP responses or call
-`process.exit`. A single boundary handler (Express error middleware, a route
-wrapper, the CLI's top frame) switches on `code` to map each error to a status /
-exit code / user message — exhaustively, so a new code forces a new branch.
+### 11. Make errors safe to log, and safe to show
 
-```ts
-function toHttp(e: AppError): { status: number; body: ErrorBody } {
-  switch (e.code) {
-    case "validation":         return { status: 400, body: render(e) };
-    case "unauthorized":       return { status: 401, body: render(e) };
-    case "not_found":          return { status: 404, body: render(e) };
-    case "payment_declined":   return { status: 402, body: render(e) };
-    case "upstream_unavailable": return { status: 502, body: render(e) };
-    default: { const _exhaustive: never = e.code; throw e; }   // new code -> compile error
+`JSON.stringify(new Error("x"))` is `{}`: the built-in fields are not
+enumerable. Convert errors for logging in one function, follow the `cause` chain,
+and keep secrets out of the context in the first place.
+
+```ts good
+function serializeError(e: unknown): Record<string, unknown> {
+  const error = toError(e);
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    ...(isAppError(error) ? { code: error.code, context: error.context } : {}),
+    ...(error.cause instanceof Error ? { cause: serializeError(error.cause) } : {}),
+  };
+}
+```
+
+Log an identifier, never a token, password or full personal record. What goes
+to the user is a different thing: a message written for them and an id that
+finds the log entry. Never send a stack, a `cause` or a raw `message` from a
+dependency.
+
+### 12. No floating promises
+
+A promise nobody awaits rejects where nobody is looking, and in Node an
+unhandled rejection ends the process. Await every promise, or handle its
+rejection explicitly.
+
+```ts bad
+// the rejection escapes the try; the catch never sees it
+try { void persist(order); }
+catch (e) { /* never runs */ }
+```
+
+```ts good
+try {
+  await persist(order);
+} catch (e) {
+  throw new PersistError({ entity: "order", id: order.id }, { cause: e });
+}
+```
+
+`@typescript-eslint/no-floating-promises` accepts `void` as a way to opt out by
+default, so it would pass the bad example. Set `ignoreVoid: false`.
+
+`Promise.all` rejects with the first failure and hides the others. When every
+outcome matters, use `Promise.allSettled` and combine the failures in an
+`AggregateError`.
+
+### 13. One handler at the top
+
+Domain code doesn't format HTTP responses or call `process.exit`. One handler at
+the edge (error middleware, a route wrapper, the CLI's entry point) turns every
+failure into a status, an exit code or a message. It switches on `code`
+exhaustively, and it accepts anything, because a bug won't arrive as an
+`AppError`.
+
+```ts good
+function statusOf(code: AppErrorCode): number {
+  switch (code) {
+    case "validation":           return 400;
+    case "unauthorized":         return 401;
+    case "not_found":            return 404;
+    case "ledger_mismatch":      return 500;
+    case "upstream_unavailable": return 503;
+    // a new code fails to compile here
+    default:                     return assertNever(code);
   }
 }
+
+function toResponse(e: unknown, requestId: string): Response {
+  log(serializeError(e)); // everything, for us
+  const [status, code] = isAppError(e) ? [statusOf(e.code), e.code] : [500, "internal"];
+  return Response.json({ code, requestId }, { status }); // only what is safe, for them
+}
 ```
 
-This keeps formatting in one place and guarantees (rule 2) that every failure
-mode has a deliberate outward representation.
+A process also needs a last resort: on `uncaughtException` or
+`unhandledRejection`, log the error and exit. The program is in an unknown state,
+so let the supervisor start a clean one.
+
+### 14. Bound every wait, and retry only what is safe to repeat
+
+A call that never answers is a failure no `catch` will see. Give every network
+call a deadline, and pass the caller's `AbortSignal` down so that cancelled work
+stops.
+
+```ts bad
+// waits as long as the other side likes
+const res = await fetch(url);
+```
+
+```ts good
+async function fetchRates(signal: AbortSignal): Promise<Response> {
+  const deadline = AbortSignal.timeout(5_000);
+  return fetch(url, { signal: AbortSignal.any([signal, deadline]) });
+}
+```
+
+Before retrying, check three things:
+
+- **The failure is temporary**: a timeout, a 429 or a 503. A 400 will fail the
+  same way every time.
+- **The operation is safe to repeat.** A timeout doesn't say whether the payment
+  went through. Send an idempotency key, or don't retry.
+- **The retries are limited**: a fixed number of attempts, with a growing and
+  randomized delay, inside the caller's deadline. Retry in one layer only: three
+  layers of three attempts is 27 calls to a service that is already struggling.
+
+A cancellation is not a fault. When the caller aborted, stop quietly instead of
+logging an error or retrying.
 
 ---
 
 ## Enforcement: compiler and lint flags
 
-The rules hold under any config, but on a project you own these mechanically
-back them:
-
 | Flag | Backs |
 | --- | --- |
-| `strict` / `useUnknownInCatchVariables` | Rule 5 — `catch` binds `unknown`, forcing narrowing. |
-| `@typescript-eslint/no-floating-promises` | Rule 13 — every promise awaited/handled. |
-| `@typescript-eslint/no-explicit-any` + `no-unsafe-*` | Rules 5–6 — no `as`/`any` escape hatch around caught values. |
-| `@typescript-eslint/only-throw-error` | Rule 1 — only `Error` subclasses may be thrown. |
-| `@typescript-eslint/use-unknown-in-catch-callback-variable` | Rule 5 — same narrowing for `.catch(cb)`. |
-| `@typescript-eslint/switch-exhaustiveness-check` | Rules 2 & 14 — every error `code` handled. |
+| `strict` (`useUnknownInCatchVariables`) | Rule 5: `catch` binds `unknown` |
+| `@typescript-eslint/use-unknown-in-catch-callback-variable` | Rule 5, for `.catch(callback)` |
+| `@typescript-eslint/only-throw-error` | Rule 1: only `Error` objects may be thrown |
+| `preserve-caught-error` (ESLint core) | Rule 4: a rethrow keeps its `cause` |
+| `no-empty` | Rule 8: no empty `catch` |
+| `@typescript-eslint/no-explicit-any` and `no-unsafe-*` | Rules 5 and 6: no `any` around caught values |
+| `@typescript-eslint/no-floating-promises` with `ignoreVoid: false` | Rule 12 |
+| `@typescript-eslint/switch-exhaustiveness-check` | Rules 2 and 13: every `code` handled |
+
+By hand, in review: is each failure returned or thrown for the right reason
+(rule 10), is anything sensitive in the context (rule 11), and does every
+network call have a deadline (rule 14)?

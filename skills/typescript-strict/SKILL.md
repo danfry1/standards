@@ -202,7 +202,7 @@ function withDefault<T>(value: T | undefined, fallback: NoInfer<T>): T {
 ```
 
 Pick the typed overload-free path: prefer one generic signature over multiple
-overloads when a conditional return type expresses the relationship (see
+overloads when the return type depends on an argument (see
 patterns.md § Generics & inference).
 
 ## 6. No `enum` — use `as const` objects + a derived union

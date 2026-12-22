@@ -148,10 +148,10 @@ type Brand<T, B extends string> = T & { readonly [brand]: B };
 type Email = Brand<string, "Email">;
 type PositiveInt = Brand<number, "PositiveInt">;
 
-// Smart constructor: the ONLY way to obtain a branded value is through validation.
-function toEmail(raw: string): Email {
-  if (!/^[^@\s]+@[^@\s]+$/.test(raw)) throw new Error(`Invalid email: ${raw}`);
-  return raw as Email; // the single sanctioned `as`, localized to the constructor
+// The ONLY way to obtain a branded value is through validation. Bad input is an
+// expected outcome, so it is in the return type rather than thrown.
+function parseEmail(raw: string): Email | undefined {
+  return /^[^@\s]+@[^@\s]+$/.test(raw) ? (raw as Email) : undefined; // the single sanctioned `as`
 }
 ```
 
@@ -180,9 +180,11 @@ function prop<T, K extends keyof T>(obj: T, key: K): T[K] { return obj[key]; }
 // NoInfer: stop a param from being an inference source.
 function clamp<T extends number>(v: T, min: NoInfer<T>, max: NoInfer<T>): T { /* … */ return v; }
 
-// Prefer one generic + conditional return over overloads when there's a relation:
-type Unwrap<T> = T extends Promise<infer U> ? U : T;
-async function settle<T>(x: T): Promise<Unwrap<T>> { return await (x as Awaited<T>); }
+// Prefer one generic over overloads when the return type depends on an argument.
+// An indexed access is checked in the body too; a conditional return type usually
+// needs a cast there, so reach for it only when a map can't express the relation.
+type Settings = { readonly theme: "light" | "dark"; readonly pageSize: number };
+function read<K extends keyof Settings>(settings: Settings, key: K): Settings[K] { return settings[key]; }
 ```
 
 Variance: mark positions `readonly`/`out`-only where possible; default to

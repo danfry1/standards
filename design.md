@@ -47,7 +47,7 @@ add it deliberately, or move the logic into the module.
 
 ### 2. Deep modules, not shallow ones
 
-A module earns its place by hiding more than it exposes. A **deep** module has
+The commonest way to get modules wrong is to have too many. A module earns its place by hiding more than it exposes. A **deep** module has
 a small interface over a lot of behavior; a **shallow** one has an interface
 about as complex as its implementation, so callers pay to learn it and get
 little back.
@@ -97,21 +97,21 @@ Someone reading only the signature should know what the module accepts, what
 it returns, and every expected way it can fail. Use branded types for inputs
 that carry an invariant ([TypeScript rule 9](typescript.md#9-brand-every-primitive-that-carries-an-invariant)),
 and put expected failures in the return type as a discriminated union
-([TypeScript rule 20](typescript.md#20-resultt-e-for-expected-failures-throw-only-for-bugs)).
+([TypeScript rule 19](typescript.md#19-resultt-e-for-expected-failures-throw-only-for-bugs)).
 
 ```ts bad
 // says nothing: what can `data` be? what does it throw?
-export async function charge(data: any): Promise<any>;
+export declare function charge(data: any): Promise<any>;
 ```
 
 ```ts good
 // the whole contract is visible at the boundary
 export type ChargeError =
-  | { kind: "card-declined"; reason: DeclineReason }
-  | { kind: "amount-too-small"; minimum: Cents }
-  | { kind: "provider-unavailable"; retryAfter: Seconds };
+  | { code: "card_declined"; reason: DeclineReason }
+  | { code: "amount_too_small"; minimum: Cents }
+  | { code: "provider_unavailable"; retryAfter: Seconds };
 
-export function charge(
+export declare function charge(
   customer: CustomerId,
   amount: Cents,
 ): Promise<Result<ChargeId, ChargeError>>;
@@ -131,7 +131,7 @@ applies the same idea to errors).
 
 ```ts bad
 // the contract is now "whatever Prisma and Stripe return"
-export function getInvoice(
+export declare function getInvoice(
   id: string,
 ): Promise<Prisma.InvoiceGetPayload<{}>>;
 ```
@@ -140,10 +140,10 @@ export function getInvoice(
 // the module's own types; the storage choice stays private
 /**
  * Returns the invoice with this id.
- * Fails with `not-found` if no invoice has this id, including one
+ * Fails with `not_found` if no invoice has this id, including one
  * that was voided.
  */
-export function getInvoice(
+export declare function getInvoice(
   id: InvoiceId,
 ): Promise<Result<Invoice, InvoiceError>>;
 ```
@@ -161,7 +161,9 @@ to make that true.
 
 When a module needs something from outside (storage, a clock, a payment
 provider), it declares the narrowest interface it needs and takes an
-implementation as a parameter. It never imports a concrete dependency directly.
+implementation as a parameter. This applies to anything that does I/O or gives a
+different answer each time. Import a pure library directly: wrapping a date
+formatter in an interface adds a layer and hides nothing.
 This is what makes the module testable in isolation (rule 9), and it keeps the
 dependency's contract as small as the consumer's actual needs.
 
@@ -242,7 +244,7 @@ it("expires trials that started before the cutoff", async () => {
 ```
 
 Prefer a hand-written fake that behaves like the real thing over a mock that
-records calls ([Testing rule 17](testing.md#17-prefer-real-implementations-and-fakes-over-mocks)).
+records calls ([Testing rule 16](testing.md#16-prefer-real-implementations-then-fakes-then-mocks)).
 
 ### 10. Run one contract test suite against the real implementation and the fake
 

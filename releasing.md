@@ -64,7 +64,10 @@ Consumers can verify any artifact without trusting the maintainer's word.
 
 Release tags are locked by ruleset ([Repository](repository.md#3-rulesets-on-main-and-on-release-tags)).
 A failed or bad release is fixed with a **new patch version**, never by moving
-or re-using a tag. The one exception is a GitHub Action's major tag (`v1`),
+or re-using a tag. Turn on GitHub's **immutable releases** as well: a ruleset
+protects the tag, but only an immutable release also protects the files attached
+to it. Assets can't be added afterwards, so create the release as a draft, attach
+everything, then publish it. The one exception is a GitHub Action's major tag (`v1`),
 which is a pointer by design.
 
 ### 6. Isolate the publishing job
@@ -91,8 +94,9 @@ gh attestation verify <file> --repo OWNER/REPO
 ### npm
 
 - **Trusted publisher** on npmjs.com: the repository, the workflow file, and
-  the `npm` environment. Restrict it to **stage publish** where the package
-  supports it.
+  the `npm` environment. Under **Allowed actions**, leave `npm publish` off so
+  the workflow can only run `npm stage publish`. Check older packages: a
+  publisher configured before 20 May 2026 was set to allow `npm publish`.
 - **Package setting:** "Require two-factor authentication and disallow tokens".
   Safe once every publish uses OIDC - check no workflow references
   `NPM_TOKEN`/`NODE_AUTH_TOKEN` and no such secret remains first.
@@ -157,7 +161,7 @@ publish-crate:
     - uses: actions/checkout@<sha> # vX.Y.Z
       with:
         persist-credentials: false
-    - uses: rust-lang/crates-io-auth-action@<sha> # v1.0.4
+    - uses: rust-lang/crates-io-auth-action@<sha> # vX.Y.Z
       id: auth
     - run: cargo publish --locked --no-verify   # verified above; nothing compiles here
       env:
@@ -168,11 +172,12 @@ publish-crate:
 
 - Build per target in a matrix; publish an archive and a SHA-256 checksum per
   target.
-- **Attest** in one job appended after the last upload, in the same run:
-  download the published assets, check them against the published checksums,
-  then attest with `actions/attest` and `subject-checksums`. Appending the job
-  means attestation never needs threading through each build, and a failure
-  there cannot block the rest of the release.
+- **Draft first.** The upload jobs attach files to a draft release; the last job
+  publishes it, and with immutable releases on, nothing changes after that.
+- **Attest** in one job after the last upload, in the same run and before the
+  draft is published: download the assets, check them against their checksums,
+  then attest with `actions/attest` and `subject-checksums`. One job covers every
+  target, and a release nobody can verify never goes out.
 - **Never attest an old release** to test the job: an attestation claims "built
   by this run". Dry-run the download and checksum logic instead.
 - Be exact about what checksums prove: checksums from the same release detect
@@ -180,13 +185,13 @@ publish-crate:
   full swap.
 
 ```yaml good
-# the appended attest job
+# after the uploads, before the draft is published
 attest:
   needs: [upload]
   runs-on: ubuntu-latest
   timeout-minutes: 15
   permissions:
-    contents: read
+    contents: write       # read the draft's assets
     id-token: write       # sign (Sigstore)
     attestations: write   # store
   steps:
@@ -194,8 +199,8 @@ attest:
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ github.ref_name }}
       run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
-    # ...verify against the published checksums, write subjects.txt...
-    - uses: actions/attest@<sha> # v4.2.2
+    # ...verify against the checksums, write subjects.txt...
+    - uses: actions/attest@<sha> # vX.Y.Z
       with:
         subject-checksums: ${{ runner.temp }}/subjects.txt
 ```
@@ -270,6 +275,7 @@ When a vulnerability is confirmed:
 | crates.io | "require trusted publishing" enabled | by hand |
 | Tag gate | the release checks tag == version, on `main`, not already published | by hand |
 | Isolated publish | the job with `id-token: write` builds and tests nothing | by hand |
+| Immutable releases | the repository setting is on for `package` and `tool` | yes |
 | Attestation | binary releases publish checksums and run an attest job | by hand |
 | Homebrew | tap CI green; formulae build from source; no quarantine-stripping casks | by hand |
 | Stale tags | no dist-tag points below the latest patched version | by hand |

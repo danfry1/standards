@@ -6,10 +6,10 @@ costs maintenance *and* lies about coverage. Every rule below keeps a test hones
 which means two things — it **pins the actual behavior** precisely, and it **can
 actually fail** when that behavior breaks.
 
-Examples use Vitest's `vi`; Jest is identical with `jest` in place of `vi` (the
-matchers are the same). Scope: unit and integration tests of logic. DOM /
-component testing (Testing Library) follows the same philosophy but has its own
-query and interaction rules — a separate standard.
+Examples use Vitest. In Jest, write `jest` in place of `vi`; the matchers are the
+same. The rules cover unit and integration tests of logic. Tests of rendered UI
+follow the same rules, but also need rules of their own for queries and
+interaction, which are not covered here.
 
 Examples come in pairs: a `bad` block shows what to avoid, and the `good` block
 after it shows what to do instead.
@@ -88,8 +88,9 @@ skip it.
 ### 4. Assert the specific error — never a bare `toThrow()`
 
 `toThrow()` with no argument passes for *any* thrown value, including the
-`TypeError` from a typo in the test itself. Pin the error type and a stable part
-of the message or shape.
+`TypeError` from a typo in the test itself. Pin the error's class or its `code`
+([Error handling rule 2](error-handling.md#2-one-base-class-with-a-literal-code)).
+Match the message only when there is nothing better to match.
 
 ```ts bad
 // passes if it throws for the wrong reason
@@ -99,20 +100,21 @@ expect(() => parse(bad)).toThrow();
 ```ts good
 // the error you actually expect
 expect(() => parse(bad)).toThrow(ValidationError);
-expect(() => parse(bad)).toThrow(/missing field: email/);
 await expect(fetchUser(id)).rejects.toThrow(NotFoundError);
+await expect(fetchUser(id)).rejects.toMatchObject({ code: "not_found" });
 ```
 
 ### 5. Every test must be able to fail
 
-A test with no reachable assertion is green theater. For async/callback code,
-guard that the assertions actually ran with `expect.assertions(n)` —
-otherwise a promise that rejects early can skip every `expect` and still pass.
+See each new test fail once, for the reason it exists: write it before the code,
+or break the code and watch it go red. A test nobody has seen fail might be
+checking nothing.
 
-```ts good
-// proves the catch block was actually reached
+The usual cause is an assertion that never runs.
+
+```ts bad
+// passes when authorize() doesn't throw at all
 it("rejects an expired token", async () => {
-  expect.assertions(1);
   try {
     await authorize(expiredToken);
   } catch (e) {
@@ -121,8 +123,14 @@ it("rejects an expired token", async () => {
 });
 ```
 
-(Better still, prefer `await expect(authorize(t)).rejects.toThrow(...)` — rule 4
-— which can't silently skip.)
+```ts good
+it("rejects an expired token", async () => {
+  await expect(authorize(expiredToken)).rejects.toThrow(TokenExpiredError);
+});
+```
+
+Where assertions have to live inside a callback, `expect.assertions(n)` makes the
+test fail if they didn't all run.
 
 ### 6. Await every async assertion — no floating promises
 
@@ -170,7 +178,9 @@ of rule 8.
 ### 8. Hardcode expected values — don't recompute them
 
 If the test computes its expectation with the same logic it's testing, it's a
-tautology that passes even when both are wrong. Write the literal expected value.
+tautology that passes even when both are wrong. Write the literal expected value,
+and work it out from the requirement: pasting in whatever the code returned just
+records today's bugs.
 
 ```ts bad
 // tautology — reuses the function under test (or its formula)
@@ -199,14 +209,7 @@ expect(service["recalculateInternals"]).toHaveBeenCalled();
 expect(await service.totalFor(cart)).toStrictEqual({ cents: 1299 });
 ```
 
-### 10. Don't test your mocks
-
-Asserting that a stub returns the value you told it to return tests nothing but
-the mocking library. Mock only at real boundaries you don't own (network, clock,
-filesystem); let the code under test run for real. If a test would still pass
-with the implementation gutted, it's testing the mock.
-
-### 11. Make tests deterministic
+### 10. Make tests deterministic
 
 Flaky tests train people to re-run until green — the ultimate fake safety. Remove
 every source of nondeterminism: freeze the clock, fake timers, seed randomness,
@@ -224,19 +227,33 @@ Inject randomness/time as dependencies, or stub `Math.random`/`Date.now`. No
 `setTimeout`-based sleeps to "wait" for things — advance fake timers or await a
 real signal.
 
-### 12. Isolate tests — reset state between them
+### 11. Isolate tests: reset state between them
 
-Order-dependent tests give safety that evaporates when the file is re-sharded.
-No shared mutable module state; restore mocks and clear singletons between tests.
+A test that passes only after another one has run is not testing what it says. No
+shared mutable module state, and every mock, global and environment variable goes
+back to its original value between tests.
 
-```ts
-// vitest.config: { test: { restoreMocks: true, clearMocks: true } }
-afterEach(() => vi.restoreAllMocks());
+```ts good
+// vitest.config.ts
+export default defineConfig({
+  test: {
+    mockReset: true,     // clears calls and resets implementations
+    restoreMocks: true,  // puts back what vi.spyOn replaced
+    unstubGlobals: true,
+    unstubEnvs: true,
+    sequence: { shuffle: true },
+  },
+});
 ```
 
-Each test must pass when run alone and in any order (`--sequence.shuffle`).
+`restoreMocks` alone is not enough: since Vitest 3 it only undoes `vi.spyOn`, so
+the calls recorded by a `vi.fn()` leak into the next test. In Jest, `resetMocks`
+and `restoreMocks` do the same job.
 
-### 13. Snapshots are a last resort
+Each test must pass on its own and in any order. When a shuffled run fails, rerun
+it with the printed seed and fix the test that leaks.
+
+### 12. Snapshots are a last resort
 
 A large snapshot is reviewed once, then updated with `-u` forever — it asserts
 "nothing changed", not "this is correct," and bloats diffs. Prefer explicit
@@ -251,48 +268,135 @@ expect(formatTree(node)).toMatchInlineSnapshot(`"a > b > c"`);
 Never snapshot a whole component tree / large object as a substitute for
 asserting the few things that matter.
 
-### 14. Coverage is a tool, not a goal
+### 13. Coverage is a tool, not a goal
 
 100% line coverage with weak assertions is the purest fake safety — every line
 ran, nothing was checked. Coverage shows what was *executed*, never what was
 *verified*. Aim assertions at behavior and edge cases; for a real measure of test
 strength, mutation testing (does a test fail when the code is broken?) beats a
-coverage number.
+coverage number. Coverage is still useful for one thing: an uncovered branch is
+certainly untested, so read the report for gaps rather than for the total.
 
-### 15. Name tests by behavior and condition
+### 14. Name tests by behavior and condition
 
 `it("works")` / `test("user")` tell you nothing when they fail. Name the expected
 behavior and the condition that triggers it.
 
 ```ts bad
-// it("user")
+it("handles the user", () => { /* … */ });
 ```
 
 ```ts good
 it("returns 401 when the token is expired", () => { /* … */ });
 ```
 
-### 16. One behavior per test; arrange–act–assert
+### 15. One behavior per test; arrange–act–assert
 
 A test that acts several times and asserts throughout hides which step failed.
 One logical act, a focused set of assertions, clear AAA sections. If a test needs
 "and" in its name, it's probably two tests.
 
-### 17. Prefer real implementations and fakes over mocks
+### 16. Prefer real implementations, then fakes, then mocks
 
-Mocks assert *interactions*; fakes (an in-memory repository, a test double that
-actually behaves) assert *behavior*. Reach for a fake before a mock, and for the
-real thing before a fake when it's cheap and deterministic — each step up
-couples the test less to implementation detail (rule 9).
+Use the real thing when it is fast and deterministic. Where it isn't, use a
+**fake**: a working stand-in, such as an in-memory repository. Mock only at a
+boundary you don't own (the network, the clock, a payment provider), and never
+the code under test. Each step down ties the test more closely to how the code
+is written (rule 9).
 
-### 18. Test the unhappy path and the edges
+```ts bad
+// tests the mocking library: passes even if getUser is deleted
+vi.spyOn(users, "getUser").mockResolvedValue({ id: "u1", name: "Ada" });
+expect(await users.getUser("u1")).toStrictEqual({ id: "u1", name: "Ada" });
+```
+
+```ts good
+// the real code runs against a store that behaves like one
+const users = createUsers({ store: new InMemoryUserStore() });
+await users.rename("u1", "Ada");
+expect(await users.getUser("u1")).toStrictEqual({ id: "u1", name: "Ada" });
+```
+
+A fake can drift from what it stands in for. Run one shared suite against both
+([Module design rule 10](design.md#10-run-one-contract-test-suite-against-the-real-implementation-and-the-fake)),
+and test database code against the real database engine, not a lookalike.
+
+### 17. Test the unhappy path and the edges
 
 Happy-path-only suites give confidence exactly where bugs aren't. Cover empty,
 `null`/`undefined`, boundary values, duplicates, and the documented error cases —
 that's where regressions actually live.
 
-### 19. Don't test the framework or the language
+### 18. Don't test the framework or the language
 
 No tests for "does `Array.map` work", a library's own behavior, or trivial
 pass-through getters. Test *your* logic; trust dependencies, or test them once at
 their boundary.
+
+### 19. A bug fix starts with a test that fails
+
+Before fixing a bug, write the test that would have caught it and watch it fail.
+It proves you found the cause, and it stops the bug from coming back. Assert the
+behavior that was wrong, at the level where a user would notice it, and name the
+test after that behavior rather than the ticket number.
+
+```ts good
+it("keeps the discount when an item is removed from the cart", () => {
+  const cart = cartWith({ items: ["a", "b"], discount: "SAVE10" });
+  expect(cart.remove("a").discount).toBe("SAVE10");
+});
+```
+
+### 20. Use properties where examples can't cover the input
+
+For parsers, serializers, date and money arithmetic, and anything else with a
+huge input space, a list of examples only covers what you thought of. State what
+must hold for every input and let a library such as fast-check look for a
+counterexample.
+
+```ts good
+it("parses back whatever it formats", () => {
+  fc.assert(
+    fc.property(fc.record({ name: fc.string(), size: fc.integer() }), (value) => {
+      expect(parse(format(value))).toStrictEqual(value);
+    }),
+  );
+});
+```
+
+Good properties: a round trip returns the original, applying it twice changes
+nothing more, the result matches a slower and obviously correct version. When a
+counterexample turns up, add it as an ordinary test too (rule 19). Properties go
+alongside literal examples (rule 8), not in place of them.
+
+### 21. Never weaken a test to make it pass
+
+When a test goes red, either the code is wrong or the requirement changed. Find
+out which before touching the test. Loosening an assertion, adding a retry,
+raising a timeout, updating a snapshot unread or skipping the test makes the
+suite green and removes the one thing that noticed.
+
+- A test changes when the requirement changes, and the pull request says so.
+- A flaky test is a bug. Fix it, or remove it from the required run with an owner
+  and a date. Automatic retries hide real races.
+- The rule matters most for coding agents, which are asked for a green build and
+  can edit both sides. Review changes to existing tests before the code, and
+  treat a deleted or loosened assertion as something that needs a reason.
+
+---
+
+## Enforcement
+
+| Check | Backs |
+| --- | --- |
+| `vitest/expect-expect` | Rule 5: a test with no assertion |
+| `vitest/no-conditional-expect` | Rules 5 and 7: assertions that may not run |
+| `vitest/valid-expect`, `@typescript-eslint/no-floating-promises` | Rule 6: un-awaited assertions |
+| `vitest/require-to-throw-message` | Rule 4: a bare `toThrow()` |
+| `vitest/prefer-strict-equal` | Rule 2 |
+| `vitest/no-focused-tests`, `vitest/no-disabled-tests` | Rule 21: a committed `.only` or `.skip` |
+| `sequence.shuffle` in the config | Rule 11: order-dependent tests |
+| StrykerJS, on the modules that matter most | Rules 5 and 13: tests that can't fail |
+
+The `vitest/*` rules come from `@vitest/eslint-plugin`; `eslint-plugin-jest` has
+the same ones.
