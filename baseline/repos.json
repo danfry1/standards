@@ -22,7 +22,8 @@
         "rulesets.no-classic-protection": "The release workflow is being reworked; rulesets replace classic protection once it lands.",
         "rulesets.main-protected": "As above.",
         "rulesets.main-pr-required": "As above.",
-        "rulesets.release-tags-locked": "As above; the reworked release must still be able to create v* and eslint-plugin-v* tags."
+        "rulesets.release-tags-locked": "As above; the reworked release must still be able to create v* and eslint-plugin-v* tags.",
+        "settings.workflow-token": "Changesets opens the version pull request with GITHUB_TOKEN, so Actions must be allowed to create pull requests."
       }
     },
     "jev-triage": {
@@ -44,7 +45,8 @@
       "tier": "package",
       "exceptions": {
         "rulesets.main-pr-required": "Light ruleset until the release rework (the current release pushes a bundled-action commit).",
-        "rulesets.release-tags-locked": "The current release force-moves its v* tag onto the commit with the bundled action; locked once the release is reworked."
+        "rulesets.release-tags-locked": "The current release force-moves its v* tag onto the commit with the bundled action; locked once the release is reworked.",
+        "settings.immutable-releases": "Needs the same release rework: an immutable release locks its tag, and the current release moves it."
       }
     },
     "vitest-native": {
@@ -117,6 +119,12 @@
       "tier": "project",
       "exceptions": {
         "files.dependabot": "Dependabot covers GitHub Actions only by design: the README names the exact TypeScript versions each trick is verified against, so those must not move automatically."
+      }
+    },
+    "vitest-fsmodulecache-repro": {
+      "tier": "project",
+      "exceptions": {
+        "files.dependabot": "Reproduces a Vitest issue at the exact versions it pins, so they must not move automatically."
       }
     },
     "vitest-native-bakeoffs": {
