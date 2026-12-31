@@ -12,8 +12,7 @@ it, and by pushing the tag where it does not.
 
 Reference implementations. Each is cited only for the part named, not as a
 complete example: release workflows are reviewed by hand against this
-standard, and several of these still have gaps (for example, wordle-tui's
-publish job still compiles the crate next to the token, and the single-job
+standard, and several of these still have gaps (for example, the single-job
 npm releases run tests where the token is available).
 
 | Part | Reference |
@@ -56,9 +55,11 @@ ships straight to `latest` makes every consumer the test.
 
 ### 4. Every artifact is traceable to its commit
 
-npm and crates.io attach provenance through trusted publishing; binaries get a
-build-provenance attestation; checksums are published next to every download.
-Consumers can verify any artifact without trusting the maintainer's word.
+npm attaches signed provenance through trusted publishing. crates.io records
+which workflow published a crate, but signs nothing. Binaries get a
+build-provenance attestation, and checksums are published next to every download.
+Wherever there is a signature, consumers can verify the artifact without
+trusting the maintainer's word.
 
 ### 5. Tags are permanent; fix forward
 
@@ -240,7 +241,7 @@ used for the tap; nothing else holds write access to the bucket.
 ### JavaScript GitHub Actions
 
 - Commit `dist/` and check in CI that a fresh build reproduces it byte for byte
-  (`git diff --exit-code dist/`), so the committed bundle is provably the
+  (`test -z "$(git status --porcelain dist/)"`, which also catches new files), so the committed bundle is provably the
   source.
 - A runtime dependency fix is a release: rebuild `dist/`, tag `vX.Y.Z`, publish
   release notes, then move the major tag (`v1`) to the same commit so

@@ -147,7 +147,7 @@ expect(loadConfig()).resolves.toStrictEqual(defaults);
 await expect(loadConfig()).resolves.toStrictEqual(defaults);
 ```
 
-Enable `@typescript-eslint/no-floating-promises` so the compiler catches these.
+Enable `@typescript-eslint/no-floating-promises` so the linter catches these.
 
 ### 7. No control flow around assertions
 
@@ -357,9 +357,13 @@ counterexample.
 ```ts good
 it("parses back whatever it formats", () => {
   fc.assert(
-    fc.property(fc.record({ name: fc.string(), size: fc.integer() }), (value) => {
-      expect(parse(format(value))).toStrictEqual(value);
-    }),
+    fc.property(
+      // plain objects only: toStrictEqual also compares prototypes
+      fc.record({ name: fc.string(), size: fc.integer() }, { noNullPrototype: true }),
+      (value) => {
+        expect(parse(format(value))).toStrictEqual(value);
+      },
+    ),
   );
 });
 ```

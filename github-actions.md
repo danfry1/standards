@@ -267,7 +267,7 @@ not see `# vX.Y.Z zizmor: ignore[...]`.
 uvx --from 'zizmor==X.Y.Z' zizmor .github/workflows
 ```
 
-Use a current release: before 1.31, zizmor's default policy accepted tag pins
+Use a current release: before 1.20, zizmor's default policy accepted tag pins
 for `actions/*`, so `actions/checkout@v7` passed. Dependabot cannot bump a
 version written inside a script, so move the pin deliberately.
 

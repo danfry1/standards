@@ -46,9 +46,9 @@ With every release on trusted publishing, the laptop does not need to stay
 logged in to any registry.
 
 ```bash
+npm token list  # should be empty; needs you logged in, so run it first
 npm logout      # after a one-off bootstrap publish or an approval
 cargo logout
-npm token list  # should be empty
 ```
 
 On npm, set 2FA to **auth-and-writes** (2FA on login *and* on every write), and
