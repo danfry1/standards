@@ -301,7 +301,8 @@ signatures changed.
 ```bash good
 # regenerate the contracts; CI fails if the committed copy differs
 tsc -p tsconfig.api.json --emitDeclarationOnly --outDir api/
-git diff --exit-code api/
+# git diff alone would miss a new module's untracked declarations
+test -z "$(git status --porcelain api/)"
 ```
 
 When a contract changes, update its contract tests (rule 10) and every module
@@ -322,8 +323,8 @@ be automated:
   flags ban `any` and unchecked casts at every boundary.
 - **Rule 8:** `no-restricted-properties` on `process.env` everywhere except the
   composition root.
-- **Rule 13:** the committed declaration files, checked by `git diff
-  --exit-code` in CI.
+- **Rule 13:** the committed declaration files, checked by `git status
+  --porcelain` in CI.
 
 When reviewing a change, read in this order:
 

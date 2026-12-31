@@ -3,7 +3,7 @@
 A standard for how a GitHub repository is configured: who can change `main`,
 which tags are permanent, how vulnerabilities reach the maintainer, and how
 dependencies are kept current. These are settings, not code, so they drift
-silently. Every rule here is checked by the
+silently. Most rules here are checked by the
 [drift check](https://github.com/danfry1/standards#the-baseline-and-the-drift-check),
 and the machine-readable version lives in
 [`baseline/baseline.json`](https://github.com/danfry1/standards/blob/main/baseline/baseline.json).
